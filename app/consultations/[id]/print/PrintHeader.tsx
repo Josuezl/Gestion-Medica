@@ -9,16 +9,17 @@ export default function PrintHeader({ clinic, doctor, docName, docSpecialty, rep
   reporteDental?: boolean
 }) {
   if (reporteDental) {
+    const logoUrl = doctor.practice_logo_url || clinic.logo_url
     return (
       <header className="reporte-cabecera">
         <div className="reporte-clinica">
-          {clinic.logo_url ? (
+          {logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={clinic.logo_url} alt="" />
+            <img src={logoUrl} alt="" />
           ) : <IconoMuela size={40} strokeWidth={1.5} />}
           <div>
-            <p className="clinic-name">{clinic.name || 'Clínica'}</p>
-            <p className="clinic-detail">Tel: {clinic.phone || '—'} · {clinic.address || 'Honduras'}</p>
+            <p className="clinic-name">{doctor.practice_name || clinic.name || 'Clínica'}</p>
+            <p className="clinic-detail">Tel: {doctor.practice_phone || clinic.phone || '—'} · {doctor.practice_address || clinic.address || 'Honduras'}</p>
           </div>
         </div>
         <div className="reporte-profesional">

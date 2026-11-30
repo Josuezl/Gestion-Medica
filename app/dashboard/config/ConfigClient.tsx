@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
-import { sendInvitation, revokeInvitation, updateClinicInfo, createLocation, toggleLocationStatus, updateLocation, updateTeamMember, uploadMemberSignature, uploadClinicLogo } from './actions'
+import { sendInvitation, revokeInvitation, updateClinicInfo, createLocation, toggleLocationStatus, updateLocation, updateTeamMember, uploadMemberSignature, uploadMemberLogo, uploadClinicLogo } from './actions'
 import { Users, Building2, UserPlus, Trash2, Mail, Shield, User, MapPin, Plus, Power, Edit, HardDrive, Stamp, Loader2, Stethoscope, Image as ImageIcon } from 'lucide-react'
 
 const SIGNATURE_MAX_BYTES = 2097152 // 2 MB
@@ -29,6 +29,7 @@ interface TeamMember {
   practice_name?: string | null
   practice_phone?: string | null
   practice_address?: string | null
+  practice_logo_url?: string | null
   signature_url?: string | null
 }
 
@@ -58,6 +59,7 @@ interface EditMemberForm {
   practiceName: string
   practicePhone: string
   practiceAddress: string
+  practiceLogoUrl: string
   signatureUrl: string
   role: string
   isDentist: boolean
@@ -119,6 +121,8 @@ export default function ConfigClient({
   const [memberSaving, setMemberSaving] = useState(false)
   const [memberError, setMemberError] = useState<string | null>(null)
   const [signatureUploading, setSignatureUploading] = useState(false)
+  const [memberLogoUploading, setMemberLogoUploading] = useState(false)
+  const [memberLogoError, setMemberLogoError] = useState<string | null>(null)
 
   // Logo/ícono de la organización (se guarda al presionar "Guardar Cambios" del formulario de org).
   const [clinicLogoUrl, setClinicLogoUrl] = useState<string>(clinic.logo_url || '')
@@ -140,6 +144,7 @@ export default function ConfigClient({
 
   function openEditMember(member: TeamMember) {
     setMemberError(null)
+    setMemberLogoError(null)
     setEditMember({
       id: member.id,
       firstName: member.first_name || '',
@@ -150,10 +155,41 @@ export default function ConfigClient({
       practiceName: member.practice_name || '',
       practicePhone: member.practice_phone || '',
       practiceAddress: member.practice_address || '',
+      practiceLogoUrl: member.practice_logo_url || '',
       signatureUrl: member.signature_url || '',
       role: member.role,
       isDentist: member.is_dentist === true,
     })
+  }
+
+  async function handleMemberLogoUpload(file: File) {
+    if (!editMember) return
+    if (!LOGO_MIME.includes(file.type)) {
+      setMemberLogoError('El logo debe ser una imagen JPG o PNG.')
+      return
+    }
+    if (file.size > SIGNATURE_MAX_BYTES) {
+      setMemberLogoError('El logo supera el límite de 2 MB. Comprímelo e intenta de nuevo.')
+      return
+    }
+
+    setMemberLogoError(null)
+    setMemberLogoUploading(true)
+    const fd = new FormData()
+    fd.append('file', file)
+    try {
+      const res = await uploadMemberLogo(editMember.id, fd)
+      if (!res.url) {
+        setMemberLogoError(res.error || 'Error al subir el logo. Intenta de nuevo.')
+        return
+      }
+      const logoUrl = res.url
+      setEditMember((prev) => (prev ? { ...prev, practiceLogoUrl: logoUrl } : prev))
+    } catch {
+      setMemberLogoError('Error al subir el logo. Intenta de nuevo.')
+    } finally {
+      setMemberLogoUploading(false)
+    }
   }
 
   // Sube la firma/sello vía Server Action (cliente SERVICE_ROLE, gated por org-admin) y
@@ -194,6 +230,7 @@ export default function ConfigClient({
       practiceName: editMember.practiceName,
       practicePhone: editMember.practicePhone,
       practiceAddress: editMember.practiceAddress,
+      practiceLogoUrl: editMember.practiceLogoUrl,
       signatureUrl: editMember.signatureUrl,
       role: editMember.role,
       isDentist: odontologiaHabilitada && editMember.role === 'DOCTOR' ? editMember.isDentist : undefined,
@@ -362,9 +399,9 @@ export default function ConfigClient({
 
             {(editMember.role === 'DOCTOR' || editMember.role === 'ADMIN') && (
               <div style={{ marginTop: '0.5rem', paddingTop: '1rem', borderTop: '1px solid #e2e8f0' }}>
-                <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#475569', marginBottom: '0.25rem' }}>Datos para receta (opcional)</div>
+                <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#475569', marginBottom: '0.25rem' }}>Datos para documentos (opcional)</div>
                 <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Si se llenan, reemplazan el nombre/teléfono/dirección de la organización en las recetas de este médico. Si se dejan vacíos, se usa el de la organización.
+                  Si se llenan, reemplazan el nombre/teléfono/dirección de la organización en los documentos de este médico (receta, estudios, laboratorio, incapacidad, consulta y reporte odontológico). Si se dejan vacíos, se usa el de la organización.
                 </p>
                 <div className="grid-2">
                   <div className="form-group">
@@ -372,14 +409,67 @@ export default function ConfigClient({
                     <input type="text" className="form-input" value={editMember.practiceName} onChange={e => setEditMember({ ...editMember, practiceName: e.target.value })} placeholder="Ej. Cardiología Espinoza" />
                   </div>
                   <div className="form-group">
-                    <label className="form-label">Teléfono (receta)</label>
+                    <label className="form-label">Teléfono (documentos)</label>
                     <input type="text" className="form-input" value={editMember.practicePhone} onChange={e => setEditMember({ ...editMember, practicePhone: e.target.value })} placeholder="Ej. +504 0000-0000" />
                   </div>
                   <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-                    <label className="form-label">Dirección (receta)</label>
+                    <label className="form-label">Dirección (documentos)</label>
                     <input type="text" className="form-input" value={editMember.practiceAddress} onChange={e => setEditMember({ ...editMember, practiceAddress: e.target.value })} placeholder="Ej. Torre Médica, 3er piso, San Pedro Sula" />
                   </div>
                 </div>
+              </div>
+            )}
+
+            {(editMember.role === 'DOCTOR' || editMember.role === 'ADMIN') && (
+              <div style={{ marginTop: '0.5rem', paddingTop: '1rem', borderTop: '1px solid #e2e8f0' }}>
+                <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#475569', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <ImageIcon size={15} /> Logo del encabezado (opcional)
+                </div>
+                <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  Si se sube una imagen, reemplaza el logo de la organización en el encabezado de todos los documentos de este médico. Si se deja vacío, se usa el logo de la organización. JPG o PNG, máx. 2 MB.
+                </p>
+                {editMember.practiceLogoUrl ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- vista previa de una URL de Storage */}
+                    <img
+                      src={editMember.practiceLogoUrl}
+                      alt="Logo del encabezado"
+                      style={{ height: '70px', maxWidth: '220px', objectFit: 'contain', border: '1px solid #e2e8f0', borderRadius: '6px', background: '#fff', padding: '0.25rem' }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => setEditMember({ ...editMember, practiceLogoUrl: '' })}
+                      disabled={memberLogoUploading || memberSaving}
+                      style={{ gap: '0.35rem' }}
+                    >
+                      <Trash2 size={14} /> Quitar
+                    </button>
+                  </div>
+                ) : (
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <input
+                      type="file"
+                      className="form-input"
+                      aria-label="Logo del encabezado"
+                      accept="image/png,image/jpeg"
+                      disabled={memberLogoUploading || memberSaving}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (file) handleMemberLogoUpload(file)
+                        e.target.value = ''
+                      }}
+                    />
+                    {memberLogoUploading && (
+                      <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.5rem', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                        <Loader2 size={14} className="animate-spin" /> Subiendo logo...
+                      </div>
+                    )}
+                    {memberLogoError && (
+                      <div role="alert" style={{ marginTop: '0.5rem', fontSize: '0.82rem', color: '#b91c1c' }}>{memberLogoError}</div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -432,8 +522,8 @@ export default function ConfigClient({
             )}
 
             <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
-              <button type="button" className="btn btn-secondary" onClick={() => setEditMember(null)} disabled={memberSaving}>Cancelar</button>
-              <button type="button" className="btn btn-primary" onClick={handleSaveMember} disabled={memberSaving}>
+              <button type="button" className="btn btn-secondary" onClick={() => setEditMember(null)} disabled={memberSaving || memberLogoUploading}>Cancelar</button>
+              <button type="button" className="btn btn-primary" onClick={handleSaveMember} disabled={memberSaving || memberLogoUploading}>
                 {memberSaving ? 'Guardando...' : 'Guardar Cambios'}
               </button>
             </div>
