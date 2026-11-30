@@ -113,6 +113,7 @@ export interface TeamMemberUpdate {
   practiceName: string
   practicePhone: string
   practiceAddress: string
+  practiceLogoUrl?: string
   signatureUrl?: string
   role?: string // 'DOCTOR' | 'ASSISTANT' | 'NURSE' (opcional: cambia el rol del miembro)
   isDentist?: boolean
@@ -188,6 +189,38 @@ export async function uploadClinicLogo(formData: FormData) {
   return { url: pub.publicUrl }
 }
 
+export async function uploadMemberLogo(memberId: string, formData: FormData) {
+  const ctx = await requireOrgAdmin()
+  if (!ctx) return { error: 'No autorizado. Solo los administradores pueden subir el logo.' }
+
+  const file = formData.get('file')
+  if (!(file instanceof File) || file.size === 0) return { error: 'No se recibió ninguna imagen para el logo.' }
+  if (!LOGO_MIME.includes(file.type)) return { error: 'El logo debe ser una imagen JPG o PNG.' }
+  if (file.size > SIGNATURE_MAX_BYTES) return { error: 'El logo supera el límite de 2 MB. Comprímelo e intenta de nuevo.' }
+
+  const supabase = await createClient()
+  const { data: member } = await supabase
+    .from('user_profiles')
+    .select('id')
+    .eq('id', memberId)
+    .eq('clinic_id', ctx.clinicId)
+    .single()
+  if (!member) return { error: 'No tienes permiso para subir el logo de este miembro.' }
+
+  const ext = file.type === 'image/jpeg' ? 'jpg' : 'png'
+  const filePath = `${ctx.clinicId}/${memberId}/logo-${Date.now()}.${ext}`
+  const bytes = Buffer.from(await file.arrayBuffer())
+
+  const admin = createAdminClient()
+  const { error: upErr } = await admin.storage
+    .from('signatures')
+    .upload(filePath, bytes, { contentType: file.type, upsert: true })
+  if (upErr) return { error: 'Error al subir el logo: ' + upErr.message }
+
+  const { data: pub } = admin.storage.from('signatures').getPublicUrl(filePath)
+  return { url: pub.publicUrl }
+}
+
 /**
  * Edición de los datos de un miembro existente por el org-admin, incluido CAMBIAR su rol
  * entre Médico, Asistente y Auxiliar de Enfermería (NURSE). El tope de médicos/asistentes lo
@@ -213,6 +246,9 @@ export async function updateTeamMember(memberId: string, data: TeamMemberUpdate)
     practice_phone: (data.practicePhone || '').trim() || null,
     practice_address: (data.practiceAddress || '').trim() || null,
     signature_url: (data.signatureUrl || '').trim() || null,
+  }
+  if (data.practiceLogoUrl !== undefined) {
+    updates.practice_logo_url = (data.practiceLogoUrl || '').trim() || null
   }
   // Cambio de rol opcional. Solo roles de personal (el ADMIN/org-admin no se gestiona aquí).
   if (data.role && ['DOCTOR', 'ASSISTANT', 'NURSE'].includes(data.role)) {

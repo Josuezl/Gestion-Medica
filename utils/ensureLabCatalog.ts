@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { DEFAULT_LAB_CATALOG } from '@/utils/labCatalog'
+import { DEFAULT_LAB_CATALOG, type LabCatalogCategory } from '@/utils/labCatalog'
 
 /**
  * Siembra el catálogo estándar de laboratorio para la clínica si aún no tiene ninguna categoría.
@@ -51,4 +51,23 @@ export async function ensureLabCatalogSeeded(supabase: SupabaseClient, clinicId:
   } catch (e) {
     console.error('No se pudo sembrar el catálogo de laboratorio por defecto para la clínica', clinicId, e)
   }
+}
+
+/** Lee el catálogo activo de la clínica, aislado por RLS y agrupado por categoría. */
+export async function loadLabCatalog(supabase: SupabaseClient): Promise<LabCatalogCategory[]> {
+  const { data: labCats } = await supabase
+    .from('lab_test_categories')
+    .select('id, name, sort_order')
+    .order('sort_order', { ascending: true })
+  const { data: labTestRows } = await supabase
+    .from('lab_tests')
+    .select('category_id, name, sort_order, is_active')
+    .eq('is_active', true)
+    .order('sort_order', { ascending: true })
+  return (labCats || [])
+    .map((c) => ({
+      category: c.name as string,
+      tests: (labTestRows || []).filter((t) => t.category_id === c.id).map((t) => t.name as string),
+    }))
+    .filter((c) => c.tests.length > 0)
 }

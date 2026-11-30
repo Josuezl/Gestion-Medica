@@ -6,6 +6,7 @@ import { createClient } from '@/utils/supabase/server'
 import { leaveFromFormData, validateLeave } from '@/utils/incapacidad'
 import { AVISO_RECETA, insertarReceta } from './receta'
 import { registrarSolicitudEstudios } from './estudios'
+import { registrarOrdenLaboratorio } from './laboratorio'
 
 function texto(fd: FormData, campo: string): string | null {
   const valor = fd.get(campo)
@@ -18,6 +19,7 @@ export async function guardarConsultaDental(
 ): Promise<{
   success: true; consultationId: string; warnings?: string[]; studyRequestId: string | null; hasMedicalLeave: boolean
   prescriptionId: string | null
+  labOrderId: string | null; hasLabOrder: boolean
 } | { error: string }> {
   const ctx = await getAuthContext()
   if (!ctx?.puedeRegistrarOdontologia) return { error: 'Solo los odontólogos pueden guardar consultas dentales.' }
@@ -83,6 +85,12 @@ export async function guardarConsultaDental(
     }
   }
 
+  const laboratorio = await registrarOrdenLaboratorio(supabase, {
+    clinicId: ctx.clinicId, patientId, consultationId, doctorId: ctx.user.id, formData: fd,
+  })
+  const labOrderId = laboratorio.labOrderId
+  warnings.push(...laboratorio.warnings)
+
   const estudios = await registrarSolicitudEstudios(supabase, {
     clinicId: ctx.clinicId, patientId, consultationId, doctorId: ctx.user.id, formData: fd,
   })
@@ -90,5 +98,8 @@ export async function guardarConsultaDental(
 
   revalidatePath(`/dashboard/patients/${patientId}`)
   revalidatePath('/dashboard')
-  return { success: true, consultationId, warnings, studyRequestId: estudios.studyRequestId, hasMedicalLeave: !!leave.reason, prescriptionId }
+  return {
+    success: true, consultationId, warnings, studyRequestId: estudios.studyRequestId,
+    hasMedicalLeave: !!leave.reason, prescriptionId, labOrderId, hasLabOrder: !!labOrderId,
+  }
 }

@@ -31,6 +31,13 @@
   color: var(--acento);
 }
 
+/* El logo puede ser ancho (logo de consultorio con nombre): alto fijo y ancho proporcional. */
+.reporte :global(.reporte-clinica) img {
+  width: auto;
+  height: 44px;
+  max-width: 170px;
+}
+
 .reporte :global(.clinic-name) { font-size: 17px; }
 .reporte :global(.reporte-profesional),
 .fecha {

@@ -233,7 +233,7 @@ test('la sección Odontología lista solo consultas dentales y abre el expedient
   await expect(comoOdontologo.getByRole('region', { name: 'Odontograma', exact: true })).toBeVisible()
 })
 
-test('la consulta dental solicita una radiografía panorámica y emite incapacidad', async ({ comoOdontologo, paciente }) => {
+test('la consulta dental solicita laboratorio y radiografía panorámica y emite incapacidad', async ({ comoOdontologo, paciente }) => {
   await comoOdontologo.goto(`/dashboard/odontologia/consulta/nueva?patientId=${paciente.id}`)
   await comoOdontologo.locator('[name=reason_for_visit]').fill('Dolor en molar')
   await comoOdontologo.locator('[name=diagnosis]').fill('Pulpitis en la pieza 46')
@@ -244,6 +244,11 @@ test('la consulta dental solicita una radiografía panorámica y emite incapacid
   const historial = comoOdontologo.getByRole('dialog', { name: 'Historial de consultas' })
   await expect(historial).toBeVisible()
   await historial.getByRole('button', { name: 'Cerrar historial' }).click()
+
+  await comoOdontologo.getByRole('button', { name: 'Seleccionar exámenes' }).click()
+  await comoOdontologo.getByRole('checkbox', { name: 'Hemograma completo', exact: true }).check()
+  await comoOdontologo.getByRole('button', { name: 'Guardar', exact: true }).click()
+  await expect(comoOdontologo.getByText('1 examen seleccionado', { exact: true })).toBeVisible()
 
   await comoOdontologo.getByRole('button', { name: 'Seleccionar estudios' }).click()
   await comoOdontologo.getByText('Radiografía panorámica', { exact: true }).first().click()
@@ -258,12 +263,22 @@ test('la consulta dental solicita una radiografía panorámica y emite incapacid
 
   const estudios = comoOdontologo.getByRole('link', { name: 'Imprimir solicitud de estudios' })
   await expect(estudios).toBeVisible()
+  const laboratorio = comoOdontologo.getByRole('link', { name: 'Imprimir orden de laboratorio' })
+  await expect(laboratorio).toHaveAttribute('href', /^\/lab-orders\/[\da-f-]+\/print$/)
+  await expect(laboratorio).toHaveAttribute('target', '_blank')
   await expect(comoOdontologo.getByRole('link', { name: 'Imprimir incapacidad' })).toBeVisible()
   await expect(comoOdontologo.getByRole('link', { name: 'Imprimir consulta' })).toHaveAttribute('href', /\?doc=dental$/)
 
-  const [consulta] = await rest(`consultations?select=leave_days,medical_leave,tipo&patient_id=eq.${paciente.id}`) as
-    { leave_days: number; medical_leave: string; tipo: string }[]
+  const [consulta] = await rest(`consultations?select=id,leave_days,medical_leave,tipo&patient_id=eq.${paciente.id}`) as
+    { id: string; leave_days: number; medical_leave: string; tipo: string }[]
   expect(consulta).toMatchObject({ tipo: 'DENTAL', leave_days: 2, medical_leave: 'Reposo relativo' })
+  const ordenes = await rest(`lab_orders?select=id,tests&consultation_id=eq.${consulta.id}&patient_id=eq.${paciente.id}`) as
+    { id: string; tests: { category: string; name: string }[] }[]
+  expect(ordenes).toEqual([{
+    id: expect.any(String),
+    tests: [{ category: 'HEMATOLOGÍA', name: 'Hemograma completo' }],
+  }])
+  await expect(laboratorio).toHaveAttribute('href', `/lab-orders/${ordenes[0].id}/print`)
   const solicitudes = await rest(`study_requests?select=studies&patient_id=eq.${paciente.id}`) as { studies: { name: string }[] }[]
   expect(solicitudes[0].studies.map((e) => e.name)).toContain('Radiografía panorámica')
   await rest(`study_requests?patient_id=eq.${paciente.id}`, { method: 'DELETE' })

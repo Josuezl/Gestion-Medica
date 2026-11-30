@@ -87,7 +87,7 @@ export default async function ReporteOdontologicoPage({ params }: { params: Prom
   const { data: consulta } = await supabase.from('consultations').select(`
     patient_id, created_at, reason_for_visit, intraoral_exam, diagnosis, procedures_done, treatment_plan, verification_code,
     paciente:patients(first_name, last_name, birth_date, dob_status, gender, id_card),
-    doctor:user_profiles!consultations_doctor_id_fkey(first_name, last_name, gender, specialty, signature_url),
+    doctor:user_profiles!consultations_doctor_id_fkey(first_name, last_name, gender, specialty, signature_url, practice_name, practice_phone, practice_address, practice_logo_url),
     clinica:clinics(name, phone, address, logo_url)
   `).eq('id', id).eq('clinic_id', clinicId).eq('tipo', 'DENTAL').maybeSingle()
     .overrideTypes<ConsultaReporte | null, { merge: false }>()
