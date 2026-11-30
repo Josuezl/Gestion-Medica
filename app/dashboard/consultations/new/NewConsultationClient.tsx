@@ -29,7 +29,7 @@ import { TextoConsulta, ReferenciaAnterior } from './DiagnosticoCampos'
 import SolicitudCard from './SolicitudCard'
 import HistorySummaryModals from './HistorySummaryModals'
 import RecetaConsulta from './RecetaConsulta'
-import { LabOrderList, LabOrderModal } from './LabOrderModal'
+import { LabOrderCard, LabOrderModal, type LabOrderValue, type LastLabOrder } from './LabOrderModal'
 import { StudyRequestList, StudyRequestModal, type CatalogSection, type StudyRequestValue, type RequestStudy } from './StudyRequestModal'
 import type { PatientRow, ConsultationRow, PrescriptionRow, StudyRow, LabOrderRow, PreclinicalVitalsRow } from '@/utils/clinicalTypes'
 import { draftKey, formDataToFields } from '@/utils/formDraft'
@@ -72,7 +72,7 @@ interface NewConsultationClientProps {
   currentUserRole: string
   isOrgAdmin: boolean
   labCatalog?: { category: string; tests: string[] }[]
-  lastLabOrder?: { tests: { category: string; name: string }[]; other_tests: string | null; created_at: string } | null
+  lastLabOrder?: LastLabOrder | null
   labOrders?: LabOrderRow[]
   studyCatalog?: CatalogSection[]
   lastStudyRequest?: { studies: RequestStudy[]; other_studies: string | null; created_at: string } | null
@@ -151,8 +151,7 @@ export default function NewConsultationClient({
 
   // Orden de laboratorio: se arma en un modal y se mantiene en estado hasta guardar la consulta.
   const [showLabModal, setShowLabModal] = useState(false)
-  const [labOrder, setLabOrder] = useState<{ tests: { category: string; name: string }[]; otherTests: string }>({ tests: [], otherTests: '' })
-  const labOrderCount = labOrder.tests.length + (labOrder.otherTests.trim() ? 1 : 0)
+  const [labOrder, setLabOrder] = useState<LabOrderValue>({ tests: [], otherTests: '' })
 
   // Solicitud de estudios: igual que la orden de laboratorio, se arma en un modal y vive en estado.
   const [showStudyModal, setShowStudyModal] = useState(false)
@@ -901,24 +900,7 @@ export default function NewConsultationClient({
               <input type="hidden" name="study_request" value={JSON.stringify(studyRequest)} />
 
               <div className="sol-grid">
-                <SolicitudCard
-                  icono={<FlaskConical size={22} />}
-                  titulo="Laboratorio"
-                  descripcion="Exámenes y análisis clínicos."
-                  vacio="Sin exámenes seleccionados."
-                  botonTexto="Seleccionar exámenes"
-                  cantidad={labOrderCount}
-                  unidades={['examen seleccionado', 'exámenes seleccionados']}
-                  onAbrir={() => setShowLabModal(true)}
-                  onQuitar={() => setLabOrder({ tests: [], otherTests: '' })}
-                  lista={<LabOrderList tests={labOrder.tests} otherTests={labOrder.otherTests} />}
-                  ultima={lastLabOrder && Array.isArray(lastLabOrder.tests) && (lastLabOrder.tests.length > 0 || (lastLabOrder.other_tests || '').trim()) ? {
-                    fecha: lastLabOrder.created_at,
-                    etiqueta: 'Última orden',
-                    lista: <LabOrderList tests={lastLabOrder.tests} otherTests={lastLabOrder.other_tests} />,
-                    onImportar: () => setLabOrder({ tests: lastLabOrder.tests || [], otherTests: lastLabOrder.other_tests || '' }),
-                  } : null}
-                />
+                <LabOrderCard value={labOrder} lastOrder={lastLabOrder} onOpen={() => setShowLabModal(true)} onChange={setLabOrder} />
                 <SolicitudCard
                   icono={<ClipboardList size={22} />}
                   titulo="Estudios"

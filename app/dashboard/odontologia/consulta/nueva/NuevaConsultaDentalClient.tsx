@@ -6,6 +6,7 @@ import { CalendarDays, CheckCircle2, ChevronLeft, ClipboardList, FileText, Histo
 import IconoMuela from '@/app/components/IconoMuela'
 import ConnectionBanner from '@/app/dashboard/components/ConnectionBanner'
 import HistorySummaryModals from '@/app/dashboard/consultations/new/HistorySummaryModals'
+import { LabOrderCard, LabOrderModal, type LabOrderValue, type LastLabOrder } from '@/app/dashboard/consultations/new/LabOrderModal'
 import RecetaConsulta from '@/app/dashboard/consultations/new/RecetaConsulta'
 import SolicitudCard from '@/app/dashboard/consultations/new/SolicitudCard'
 import {
@@ -22,6 +23,7 @@ import { draftKey, formDataToFields } from '@/utils/formDraft'
 import { writeFormField } from '@/utils/formFields'
 import { guardarEnApi } from '@/utils/guardarApi'
 import type { guardarConsultaDental } from '@/utils/guardado/consulta-dental'
+import type { LabCatalogCategory } from '@/utils/labCatalog'
 import { parseMedicinesText } from '@/utils/medicines'
 import { validarEstado, type Denticion, type EstadoOdontograma, type TrabajoOdontologico } from '@/utils/odontograma'
 import { useFormDraft } from '@/utils/useFormDraft'
@@ -45,8 +47,18 @@ interface Props {
   estadoInicial: EstadoOdontograma
   pendientes: TrabajoOdontologico[]
   trabajosPrevios: TrabajosConsulta[]
+  labCatalog: LabCatalogCategory[]
+  lastLabOrder: LastLabOrder | null
   studyCatalog: CatalogSection[]
   lastStudyRequest: { studies: RequestStudy[]; other_studies: string | null; created_at: string } | null
+}
+
+interface ConsultaGuardada {
+  id: string
+  labOrderId: string | null
+  studyRequestId: string | null
+  hasMedicalLeave: boolean
+  prescriptionId: string | null
 }
 
 const LEAVE_VACIA: LeaveValue = { start: '', days: '', diagnosis: '', reason: '' }
@@ -100,7 +112,7 @@ function leerOdontogramaBorrador(raw?: string) {
 
 export default function NuevaConsultaDentalClient({
   paciente, appointmentId, consultas, ultimaReceta, currentUserId, denticionInicial, estadoInicial, pendientes, trabajosPrevios,
-  studyCatalog, lastStudyRequest,
+  labCatalog, lastLabOrder, studyCatalog, lastStudyRequest,
 }: Props) {
   const [denticion, setDenticion] = useState(denticionInicial)
   const [estado, setEstado] = useState(estadoInicial)
@@ -109,6 +121,8 @@ export default function NuevaConsultaDentalClient({
   const [includeDiagnosis, setIncludeDiagnosis] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [labOrder, setLabOrder] = useState<LabOrderValue>({ tests: [], otherTests: '' })
+  const [showLabModal, setShowLabModal] = useState(false)
   const [studyRequest, setStudyRequest] = useState<StudyRequestValue>(ESTUDIOS_VACIOS)
   const [showStudyModal, setShowStudyModal] = useState(false)
   const [includeLeave, setIncludeLeave] = useState(false)
@@ -116,9 +130,7 @@ export default function NuevaConsultaDentalClient({
   const [diagnosisText, setDiagnosisText] = useState('')
   const [verHistorial, setVerHistorial] = useState(false)
   const historialRef = useRef<HTMLDialogElement>(null)
-  const [consultaGuardada, setConsultaGuardada] = useState<{
-    id: string; studyRequestId: string | null; hasMedicalLeave: boolean; prescriptionId: string | null
-  } | null>(null)
+  const [consultaGuardada, setConsultaGuardada] = useState<ConsultaGuardada | null>(null)
   const studyRequestCount = studyRequest.studies.length + (studyRequest.otherStudies.trim() ? 1 : 0)
   const formRef = useRef<HTMLFormElement>(null)
   const expediente = `/dashboard/patients/${paciente.id}`
@@ -130,10 +142,16 @@ export default function NuevaConsultaDentalClient({
       medicines_text: medicinesText,
       _denticion: denticion,
       _odontograma: JSON.stringify(estado),
+      lab_order: JSON.stringify(labOrder),
       study_request: JSON.stringify(studyRequest),
       include_medical_leave: includeLeave ? 'on' : '',
     }),
   )
+
+  function cambiarOrdenLaboratorio(valor: LabOrderValue) {
+    setLabOrder(valor)
+    scheduleSave()
+  }
 
   useEffect(() => {
     const dialogo = historialRef.current
@@ -157,6 +175,19 @@ export default function NuevaConsultaDentalClient({
     setDiagnosisText(fields.diagnosis ?? '')
     setIncludeLeave(fields.include_medical_leave === 'on' || !!fields.medical_leave?.trim())
     setLeave({ start: fields.leave_start_date ?? '', days: fields.leave_days ?? '', diagnosis: fields.leave_diagnosis ?? '', reason: fields.medical_leave ?? '' })
+    if (fields.lab_order) {
+      try {
+        const parsed = JSON.parse(fields.lab_order) as Partial<LabOrderValue> | null
+        setLabOrder({
+          tests: Array.isArray(parsed?.tests) ? parsed.tests.filter(
+            (test) => typeof test?.category === 'string' && typeof test?.name === 'string',
+          ) : [],
+          otherTests: typeof parsed?.otherTests === 'string' ? parsed.otherTests : '',
+        })
+      } catch {
+        // Un borrador de laboratorio dañado no impide recuperar lo demás.
+      }
+    }
     if (fields.study_request) {
       try {
         const parsed = JSON.parse(fields.study_request) as Partial<StudyRequestValue>
@@ -208,6 +239,7 @@ export default function NuevaConsultaDentalClient({
       }
       setConsultaGuardada({
         id: resultado.consultationId,
+        labOrderId: resultado.labOrderId ?? null,
         studyRequestId: resultado.studyRequestId ?? null,
         hasMedicalLeave: !!resultado.hasMedicalLeave,
         prescriptionId: resultado.prescriptionId ?? null,
@@ -235,6 +267,15 @@ export default function NuevaConsultaDentalClient({
           <History size={18} /> Historial de consultas ({consultas.length})
         </button>
       </header>
+
+      {showLabModal && (
+        <LabOrderModal
+          catalog={labCatalog}
+          initial={labOrder}
+          onSave={(valor) => { cambiarOrdenLaboratorio(valor); setShowLabModal(false) }}
+          onClose={() => setShowLabModal(false)}
+        />
+      )}
 
       {showStudyModal && (
         <StudyRequestModal
@@ -323,9 +364,16 @@ export default function NuevaConsultaDentalClient({
           />
 
           <section className="card">
-            <TituloSeccion><FileText size={18} /> Estudios e incapacidad</TituloSeccion>
+            <TituloSeccion><FileText size={18} /> Exámenes, estudios e incapacidad</TituloSeccion>
+            <input type="hidden" name="lab_order" value={JSON.stringify(labOrder)} />
             <input type="hidden" name="study_request" value={JSON.stringify(studyRequest)} />
             <div className="sol-grid">
+              <LabOrderCard
+                value={labOrder}
+                lastOrder={lastLabOrder}
+                onOpen={() => setShowLabModal(true)}
+                onChange={cambiarOrdenLaboratorio}
+              />
               <SolicitudCard
                 icono={<ClipboardList size={22} />}
                 titulo="Estudios"
@@ -401,7 +449,7 @@ export default function NuevaConsultaDentalClient({
 
 /** Confirmación tras guardar (mismo estilo que la consulta médica): documentos para imprimir. */
 function ConsultaGuardadaModal({ consulta, expediente }: {
-  consulta: { id: string; studyRequestId: string | null; hasMedicalLeave: boolean; prescriptionId: string | null }
+  consulta: ConsultaGuardada
   expediente: string
 }) {
   const impresion = `/consultations/${consulta.id}/print`
@@ -409,6 +457,7 @@ function ConsultaGuardadaModal({ consulta, expediente }: {
     { texto: 'Imprimir reporte para el paciente', href: `${impresion}/plan-trabajo` },
     { texto: 'Imprimir consulta', href: `${impresion}?doc=dental` },
     consulta.prescriptionId && { texto: 'Imprimir receta', href: `/prescriptions/${consulta.prescriptionId}/print` },
+    consulta.labOrderId && { texto: 'Imprimir orden de laboratorio', href: `/lab-orders/${consulta.labOrderId}/print` },
     consulta.studyRequestId && { texto: 'Imprimir solicitud de estudios', href: `/study-requests/${consulta.studyRequestId}/print` },
     consulta.hasMedicalLeave && { texto: 'Imprimir incapacidad', href: impresion },
   ].filter((d): d is { texto: string; href: string } => Boolean(d))

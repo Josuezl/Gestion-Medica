@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation'
+import { ensureLabCatalogSeeded, loadLabCatalog } from '@/utils/ensureLabCatalog'
 import { getSessionProfile } from '@/utils/session'
 import { createClient } from '@/utils/supabase/server'
 import { denticionPorEdad, estadoVacio, realizadosNuevos, trabajosPendientes, validarEstado, type Denticion } from '@/utils/odontograma'
@@ -85,7 +86,7 @@ export default async function NuevaConsultaDentalPage({ searchParams }: PageProp
   }
 
   const supabase = await createClient()
-  const [paciente, odontogramas, historial, receta, studyCatalog, ultimaSolicitud] = await Promise.all([
+  const [paciente, odontogramas, historial, receta, studyCatalog, ultimaSolicitud, labCatalog, ultimaOrdenLab] = await Promise.all([
     supabase.from('patients').select('*').eq('id', patientId).single(),
     cargarOdontogramas(supabase, patientId),
     cargarConsultas(supabase, patientId),
@@ -93,6 +94,9 @@ export default async function NuevaConsultaDentalPage({ searchParams }: PageProp
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     cargarCatalogoEstudios(supabase),
     supabase.from('study_requests').select('studies, other_studies, created_at').eq('patient_id', patientId)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    ensureLabCatalogSeeded(supabase, session.profile.clinic_id ?? '').then(() => loadLabCatalog(supabase)),
+    supabase.from('lab_orders').select('tests, other_tests, created_at').eq('patient_id', patientId)
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
   ])
 
@@ -137,6 +141,8 @@ export default async function NuevaConsultaDentalPage({ searchParams }: PageProp
       trabajosPrevios={trabajosPrevios}
       studyCatalog={studyCatalog}
       lastStudyRequest={ultimaSolicitud.data ?? null}
+      labCatalog={labCatalog}
+      lastLabOrder={ultimaOrdenLab.data ?? null}
     />
   )
 }

@@ -4,7 +4,7 @@ import { notFound, redirect } from 'next/navigation'
 import { canDoClinical } from '@/utils/permissions'
 import { getPendingPreclinical } from '@/app/dashboard/preclinical/actions'
 import { ensureStudyCatalogSeeded } from '@/utils/ensureStudyCatalog'
-import { ensureLabCatalogSeeded } from '@/utils/ensureLabCatalog'
+import { ensureLabCatalogSeeded, loadLabCatalog } from '@/utils/ensureLabCatalog'
 import NewConsultationClient from './NewConsultationClient'
 import { isBloodPressureRequired } from '@/utils/bloodPressure'
 
@@ -87,21 +87,7 @@ export default async function NewConsultationPage({ searchParams }: PageProps) {
 
   // 6. Catálogo de laboratorio activo (agrupado por categoría) para el modal de orden.
   //    RLS aísla por clínica. Se tolera que las tablas aún no existan (migración pendiente).
-  const { data: labCats } = await supabase
-    .from('lab_test_categories')
-    .select('id, name, sort_order')
-    .order('sort_order', { ascending: true })
-  const { data: labTestRows } = await supabase
-    .from('lab_tests')
-    .select('category_id, name, sort_order, is_active')
-    .eq('is_active', true)
-    .order('sort_order', { ascending: true })
-  const labCatalog = (labCats || [])
-    .map((c) => ({
-      category: c.name as string,
-      tests: (labTestRows || []).filter((t) => t.category_id === c.id).map((t) => t.name as string),
-    }))
-    .filter((c) => c.tests.length > 0)
+  const labCatalog = await loadLabCatalog(supabase)
 
   // 7. Órdenes de laboratorio del paciente: historial completo (para la pestaña del expediente)
   //    y la última (para mostrarla como referencia / reusarla en el formulario).

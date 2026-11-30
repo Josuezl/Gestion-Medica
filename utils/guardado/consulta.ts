@@ -5,7 +5,6 @@
 import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { requireRole } from '@/utils/auth-guard'
-import { generateVerificationCode } from '@/utils/verification-code'
 import { validateVitals } from '@/utils/validation'
 import { leaveFromFormData, validateLeave } from '@/utils/incapacidad'
 import { antecedentesDesdeFormulario } from '@/utils/antecedentes'
@@ -14,6 +13,7 @@ import { safeErrorMessage } from '@/utils/errors'
 import type { Medicine } from '@/utils/medicines'
 import { insertarReceta } from './receta'
 import { registrarSolicitudEstudios } from './estudios'
+import { registrarOrdenLaboratorio } from './laboratorio'
 
 export async function guardarConsulta(
   patientId: string,
@@ -163,40 +163,11 @@ export async function guardarConsulta(
 
   // 4.b Orden de laboratorio (opcional). Solo se inserta si el médico marcó exámenes,
   //      para no tocar la tabla en consultas normales (ni romper si la migración no se aplicó).
-  let labOrderId: string | null = null
-  try {
-    const raw = formData.get('lab_order')
-    if (typeof raw === 'string' && raw) {
-      const parsed = JSON.parse(raw) as { tests?: { category: string; name: string }[]; otherTests?: string }
-      const tests = Array.isArray(parsed?.tests) ? parsed.tests : []
-      const otherTests = (parsed?.otherTests || '').trim()
-      if (tests.length > 0 || otherTests) {
-        const labVerificationCode = generateVerificationCode('LAB')
-        const { data: labOrder, error: labErr } = await supabase
-          .from('lab_orders')
-          .insert([{
-            clinic_id: clinicId,
-            patient_id: patientId,
-            consultation_id: consultation.id,
-            doctor_id: user.id,
-            tests,
-            other_tests: otherTests || null,
-            verification_code: labVerificationCode,
-          }])
-          .select('id')
-          .single()
-        if (labErr) {
-          console.error('Error al insertar orden de laboratorio:', labErr)
-          warnings.push('La consulta se guardó, pero la orden de laboratorio no pudo registrarse.')
-        } else {
-          labOrderId = labOrder.id
-        }
-      }
-    }
-  } catch (e) {
-    console.error('Orden de laboratorio: lab_order inválido', e)
-    warnings.push('No se pudo procesar la orden de laboratorio (datos inválidos).')
-  }
+  const laboratorio = await registrarOrdenLaboratorio(supabase, {
+    clinicId, patientId, consultationId: consultation.id, doctorId: user.id, formData,
+  })
+  const labOrderId = laboratorio.labOrderId
+  warnings.push(...laboratorio.warnings)
 
   // 4.c Solicitud de estudios (opcional): ver utils/guardado/estudios.ts.
   const estudios = await registrarSolicitudEstudios(supabase, {

@@ -2,6 +2,16 @@
 
 import React, { useState } from 'react'
 import { FlaskConical, X } from 'lucide-react'
+import type { LabOrderRow, LabTestItem } from '@/utils/clinicalTypes'
+import type { LabCatalogCategory } from '@/utils/labCatalog'
+import SolicitudCard from './SolicitudCard'
+
+export interface LabOrderValue {
+  tests: LabTestItem[]
+  otherTests: string
+}
+
+export type LastLabOrder = Pick<LabOrderRow, 'tests' | 'other_tests' | 'created_at'>
 
 // Estilos del modal (copiados tal cual desde NewConsultationClient para no alterar la apariencia).
 const styles: Record<string, React.CSSProperties> = {
@@ -58,11 +68,41 @@ export function LabOrderList({ tests, otherTests }: { tests: { category: string;
   )
 }
 
+export function LabOrderCard({ value, lastOrder, onOpen, onChange }: {
+  value: LabOrderValue
+  lastOrder: LastLabOrder | null
+  onOpen: () => void
+  onChange: (value: LabOrderValue) => void
+}) {
+  const count = value.tests.length + (value.otherTests.trim() ? 1 : 0)
+  const lastTests = lastOrder?.tests
+  return (
+    <SolicitudCard
+      icono={<FlaskConical size={22} />}
+      titulo="Laboratorio"
+      descripcion="Exámenes y análisis clínicos."
+      vacio="Sin exámenes seleccionados."
+      botonTexto="Seleccionar exámenes"
+      cantidad={count}
+      unidades={['examen seleccionado', 'exámenes seleccionados']}
+      onAbrir={onOpen}
+      onQuitar={() => onChange({ tests: [], otherTests: '' })}
+      lista={<LabOrderList tests={value.tests} otherTests={value.otherTests} />}
+      ultima={lastOrder && Array.isArray(lastTests) && (lastTests.length > 0 || (lastOrder.other_tests || '').trim()) ? {
+        fecha: lastOrder.created_at,
+        etiqueta: 'Última orden',
+        lista: <LabOrderList tests={lastTests} otherTests={lastOrder.other_tests} />,
+        onImportar: () => onChange({ tests: lastTests, otherTests: lastOrder.other_tests || '' }),
+      } : null}
+    />
+  )
+}
+
 /** Modal para armar la orden de laboratorio (catálogo en checkboxes por categoría + "Otros"). */
 export function LabOrderModal({ catalog, initial, onSave, onClose }: {
-  catalog: { category: string; tests: string[] }[]
-  initial: { tests: { category: string; name: string }[]; otherTests: string }
-  onSave: (v: { tests: { category: string; name: string }[]; otherTests: string }) => void
+  catalog: LabCatalogCategory[]
+  initial: LabOrderValue
+  onSave: (v: LabOrderValue) => void
   onClose: () => void
 }) {
   const key = (category: string, name: string) => `${category}||${name}`
