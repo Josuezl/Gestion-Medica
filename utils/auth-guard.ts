@@ -12,6 +12,8 @@ export interface AuthProfile {
   last_name: string
   role: string
   is_org_admin: boolean | null
+  is_active: boolean
+  activation_change_started_at?: string | null
   is_dentist: boolean | null
   clinics: { name: string | null; plan_code: string | null; odontologia_habilitada: boolean } | null
 }
@@ -47,6 +49,7 @@ export async function getAuthContext(): Promise<AuthContext | null> {
   }
 
   const profile = data as AuthProfile
+  if (profile.is_active === false || profile.activation_change_started_at) return null
   const odontologiaHabilitada = profile.clinics?.odontologia_habilitada === true
   return {
     user,

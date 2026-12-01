@@ -126,7 +126,7 @@ export async function getPatientAppointmentHistory(patientId: string) {
       duration_minutes,
       doctor_id,
       location_id,
-      user_profiles!doctor_id(is_dentist),
+      user_profiles!doctor_id(first_name, last_name, gender, is_dentist),
       patients (
         id,
         first_name,
@@ -176,7 +176,7 @@ export async function getAppointmentsForRange(startISO: string, endISO: string) 
       duration_minutes,
       doctor_id,
       location_id,
-      user_profiles!doctor_id(is_dentist),
+      user_profiles!doctor_id(first_name, last_name, gender, is_dentist),
       patients (
         id,
         first_name,
@@ -225,7 +225,7 @@ export async function getAppointmentById(id: string) {
       duration_minutes,
       doctor_id,
       location_id,
-      user_profiles!doctor_id(is_dentist),
+      user_profiles!doctor_id(first_name, last_name, gender, is_dentist),
       patients (
         id,
         first_name,
@@ -275,9 +275,11 @@ export async function listBookingLinks() {
 
   const { data } = await supabase
     .from('public_booking_links')
-    .select('id, token, doctor_id, location_id, created_at')
+    .select('id, token, doctor_id, location_id, created_at, doctor:user_profiles!public_booking_links_doctor_id_fkey!inner(is_active, activation_change_started_at)')
     .eq('clinic_id', session.clinicId)
     .eq('is_active', true)
+    .eq('doctor.is_active', true)
+    .is('doctor.activation_change_started_at', null)
     .order('created_at', { ascending: false })
   return data || []
 }
@@ -299,6 +301,8 @@ export async function createBookingLink(doctorId: string, locationId: string | n
     .eq('id', doctorId)
     .eq('clinic_id', session.clinicId)
     .in('role', ['ADMIN', 'DOCTOR'])
+    .eq('is_active', true)
+    .is('activation_change_started_at', null)
     .maybeSingle()
   if (!doctor) return { error: 'Médico no válido.' }
 

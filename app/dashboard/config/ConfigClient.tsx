@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react'
 import { sendInvitation, revokeInvitation, updateClinicInfo, createLocation, toggleLocationStatus, updateLocation, updateTeamMember, uploadMemberSignature, uploadMemberLogo, uploadClinicLogo } from './actions'
+import { deactivateTeamMember, reactivateTeamMember } from './member-actions'
+import { formatDateTimeHN } from '@/utils/datetime'
 import { Users, Building2, UserPlus, Trash2, Mail, Shield, User, MapPin, Plus, Power, Edit, HardDrive, Stamp, Loader2, Stethoscope, Image as ImageIcon } from 'lucide-react'
 
 const SIGNATURE_MAX_BYTES = 2097152 // 2 MB
@@ -21,6 +23,10 @@ interface TeamMember {
   first_name?: string | null
   last_name?: string | null
   role: string
+  is_active: boolean
+  is_org_admin?: boolean | null
+  deactivated_at?: string | null
+  activation_change_started_at?: string | null
   is_dentist?: boolean | null
   email?: string | null
   specialty?: string | null
@@ -120,6 +126,8 @@ export default function ConfigClient({
   const [editMember, setEditMember] = useState<EditMemberForm | null>(null)
   const [memberSaving, setMemberSaving] = useState(false)
   const [memberError, setMemberError] = useState<string | null>(null)
+  const [memberStatusError, setMemberStatusError] = useState<string | null>(null)
+  const [memberStatusBusy, setMemberStatusBusy] = useState(false)
   const [signatureUploading, setSignatureUploading] = useState(false)
   const [memberLogoUploading, setMemberLogoUploading] = useState(false)
   const [memberLogoError, setMemberLogoError] = useState<string | null>(null)
@@ -240,7 +248,31 @@ export default function ConfigClient({
     else setEditMember(null)
   }
 
-  const allMembersAndInvites = [...teamMembers, ...invitations]
+  // Mientras Auth confirma el cambio, la tabla conserva el estado anterior.
+  const showAsActive = (member: TeamMember) => member.activation_change_started_at
+    ? !member.is_active : member.is_active !== false
+  const activeMembers = teamMembers.filter(showAsActive)
+  const inactiveMembers = teamMembers.filter(member => !showAsActive(member))
+  const allMembersAndInvites = [...activeMembers, ...invitations]
+
+  async function changeMemberStatus(member: TeamMember, reactivate: boolean) {
+    if (memberStatusBusy) return
+    const name = [member.first_name, member.last_name].filter(Boolean).join(' ')
+    if (!reactivate && !window.confirm(
+      `¿Dar de baja a ${name}? Perderá el acceso de inmediato y se liberará su licencia. Su historial y documentos se conservan. Puedes reactivar su cuenta más adelante.`,
+    )) return
+
+    setMemberStatusError(null)
+    setMemberStatusBusy(true)
+    try {
+      const result = await (reactivate ? reactivateTeamMember(member.id) : deactivateTeamMember(member.id))
+      if (result.error) setMemberStatusError(result.error)
+    } catch {
+      setMemberStatusError('No se pudo confirmar el cambio. Actualiza la página para comprobar el estado del miembro.')
+    } finally {
+      setMemberStatusBusy(false)
+    }
+  }
   
   const doctorCount = allMembersAndInvites.filter(m => m.role === 'DOCTOR' || m.role === 'ADMIN').length
   // El personal de apoyo (asistente + enfermería) comparte el mismo cupo.
@@ -685,8 +717,9 @@ export default function ConfigClient({
 
         {/* Tabla de Miembros */}
         <h4 style={{ margin: '0 0 1rem', fontSize: '1rem', color: 'var(--text-muted)' }}>Miembros Activos</h4>
+        {memberStatusError && <p role="alert" style={{ color: 'var(--danger)' }}>{memberStatusError}</p>}
         <div style={{ overflowX: 'auto', marginBottom: '2rem' }}>
-          <table className="cfg-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+          <table className="cfg-table" aria-label="Miembros Activos" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
             <thead>
               <tr style={{ borderBottom: '2px solid #e2e8f0', textAlign: 'left' }}>
                 <th style={{ padding: '0.75rem 1rem' }}>Nombre</th>
@@ -697,7 +730,7 @@ export default function ConfigClient({
               </tr>
             </thead>
             <tbody>
-              {teamMembers.map((member) => (
+              {activeMembers.map((member) => (
                 <tr key={member.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                   <td data-label="Nombre" style={{ padding: '0.75rem 1rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -732,12 +765,57 @@ export default function ConfigClient({
                     >
                       <Edit size={14} /> Editar
                     </button>
+                    {member.id !== currentUserId && member.role !== 'ADMIN' && !member.is_org_admin && (
+                      <button
+                        type="button"
+                        onClick={() => changeMemberStatus(member, false)}
+                        disabled={memberStatusBusy}
+                        style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}
+                      >
+                        Dar de baja
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+
+        <details style={{ marginBottom: '2rem' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Miembros dados de baja ({inactiveMembers.length})</summary>
+          {inactiveMembers.length > 0 && (
+            <div style={{ overflowX: 'auto', marginTop: '0.75rem' }}>
+              <table className="cfg-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+                <thead>
+                  <tr style={{ textAlign: 'left' }}>
+                    <th style={{ padding: '0.75rem 1rem' }}>Nombre</th>
+                    <th style={{ padding: '0.75rem 1rem' }}>Rol</th>
+                    <th style={{ padding: '0.75rem 1rem' }}>Fecha de baja</th>
+                    <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {inactiveMembers.map(member => (
+                    <tr key={member.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td data-label="Nombre" style={{ padding: '0.75rem 1rem' }}>{member.first_name} {member.last_name}</td>
+                      <td data-label="Rol" style={{ padding: '0.75rem 1rem' }}>{member.role === 'NURSE' ? 'Auxiliar Enf.' : member.role}</td>
+                      <td data-label="Fecha de baja" style={{ padding: '0.75rem 1rem' }}>
+                        {member.deactivated_at ? formatDateTimeHN(member.deactivated_at) : '—'}
+                      </td>
+                      <td data-label="Acciones" style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
+                        <button type="button" className="btn btn-secondary" disabled={memberStatusBusy}
+                          onClick={() => changeMemberStatus(member, true)}>
+                          Reactivar
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </details>
 
         {/* Invitaciones Pendientes */}
         {invitations.length > 0 && (

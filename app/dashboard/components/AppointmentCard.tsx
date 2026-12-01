@@ -58,7 +58,7 @@ export default function AppointmentCard({
   const fullName = `${app.patients?.first_name || ''} ${app.patients?.last_name || ''}`.trim()
 
   const handleWhatsApp = () => {
-    const doctor = doctors.find(d => d.id === app.doctor_id)
+    const doctor = doctors.find(d => d.id === app.doctor_id) ?? app.user_profiles
     const docName = doctorShortName(doctor?.first_name, doctor?.last_name, doctor?.gender)
     const dateStr = formatDateLongHN(date)
     const text = `Hola ${app.patients?.first_name || ''} ${app.patients?.last_name || ''}, te recordamos tu cita programada:\n\n📅 Fecha: ${dateStr}\n⏰ Hora: ${hhmm}\n🩺 Médico: ${docName}\n\nPor favor, confírmanos tu asistencia respondiendo a este mensaje. ¡Te esperamos!`

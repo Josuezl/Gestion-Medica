@@ -1,6 +1,7 @@
 import React from 'react'
 import { createClient } from '@/utils/supabase/server'
 import { getSessionProfile } from '@/utils/session'
+import { LOGIN_BAJA } from '@/utils/bajaMiembros'
 import SidebarLink from './components/SidebarLink'
 import { redirect } from 'next/navigation'
 import { logout } from '../auth/actions'
@@ -30,6 +31,7 @@ export default async function DashboardLayout({
   if (!session) {
     redirect('/login')
   }
+  if (session.deactivated) redirect(LOGIN_BAJA)
   const { profile } = session
 
   const supabase = await createClient()

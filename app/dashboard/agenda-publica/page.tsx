@@ -29,6 +29,8 @@ export default async function AgendaPublicaPage() {
       .select('id, first_name, last_name, role, gender')
       .eq('clinic_id', profile.clinic_id)
       .in('role', ['ADMIN', 'DOCTOR'])
+      .eq('is_active', true)
+      .is('activation_change_started_at', null)
       .order('first_name', { ascending: true }),
     supabase
       .from('locations')
@@ -50,6 +52,8 @@ export default async function AgendaPublicaPage() {
       .order('start_date', { ascending: true }),
   ])
 
+  const activeDoctorIds = new Set(doctors?.map(doctor => doctor.id))
+
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
@@ -65,11 +69,11 @@ export default async function AgendaPublicaPage() {
 
       <DoctorScheduleCard
         doctors={doctors || []}
-        schedules={doctorSchedules || []}
+        schedules={(doctorSchedules || []).filter(schedule => activeDoctorIds.has(schedule.doctor_id))}
         locations={locations || []}
       />
 
-      <DoctorBlocksCard doctors={doctors || []} blocks={blocks || []} />
+      <DoctorBlocksCard doctors={doctors || []} blocks={(blocks || []).filter(block => activeDoctorIds.has(block.doctor_id))} />
     </div>
   )
 }

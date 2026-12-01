@@ -9,6 +9,7 @@ export interface SessionProfile {
   last_name: string | null
   role: string | null
   is_org_admin: boolean | null
+  is_active: boolean
   is_dentist: boolean
   specialty: string | null
   gender: string | null
@@ -34,11 +35,17 @@ export const getSessionProfile = cache(async () => {
 
   const { data } = await supabase
     .from('user_profiles')
-    .select('id, clinic_id, first_name, last_name, role, is_org_admin, is_dentist, specialty, gender, clinics(name, odontologia_habilitada, show_record_number)')
+    .select('id, clinic_id, first_name, last_name, role, is_org_admin, is_active, activation_change_started_at, is_dentist, specialty, gender, clinics(name, odontologia_habilitada, show_record_number)')
     .eq('id', user.id)
     .single()
 
-  if (!data) return { user, profile: null }
+  if (data?.is_active === false || data?.activation_change_started_at) {
+    return { user, profile: null, deactivated: true }
+  }
+  if (!data) {
+    const { data: deactivated } = await supabase.rpc('is_profile_deactivated')
+    return { user, profile: null, deactivated: deactivated === true }
+  }
 
   // Join a-uno con clinics (la inferencia del cliente lo reporta como arreglo).
   const clinicRef = data.clinics as unknown as {
@@ -53,6 +60,7 @@ export const getSessionProfile = cache(async () => {
     last_name: data.last_name,
     role: data.role,
     is_org_admin: data.is_org_admin,
+    is_active: data.is_active,
     is_dentist: data.is_dentist === true,
     specialty: data.specialty,
     gender: data.gender,
@@ -60,5 +68,5 @@ export const getSessionProfile = cache(async () => {
     odontologia_habilitada: clinicRef?.odontologia_habilitada === true,
     show_record_number: clinicRef?.show_record_number === true,
   }
-  return { user, profile }
+  return { user, profile, deactivated: false }
 })

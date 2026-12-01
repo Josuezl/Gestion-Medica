@@ -59,6 +59,7 @@ export async function sendInvitation(formData: FormData) {
       .from('user_profiles')
       .select('*', { count: 'exact', head: true })
       .eq('clinic_id', ctx.clinicId)
+      .eq('is_active', true)
     countQuery = isDoctorRole ? countQuery.eq('role', 'DOCTOR') : countQuery.in('role', ['ASSISTANT', 'NURSE'])
     const { count: currentUsers } = await countQuery
 
@@ -282,6 +283,7 @@ export async function updateTeamMember(memberId: string, data: TeamMemberUpdate)
     .update(updates)
     .eq('id', memberId)
     .eq('clinic_id', ctx.clinicId)
+    .is('activation_change_started_at', null)
 
   if (!updates.role && typeof updates.is_dentist === 'boolean') {
     updateQuery = updateQuery.eq('role', 'DOCTOR')

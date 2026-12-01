@@ -142,6 +142,8 @@ export async function POST(request: NextRequest) {
       .select('id, first_name, last_name, specialty')
       .eq('clinic_id', clinicId)
       .eq('role', 'DOCTOR')
+      .eq('is_active', true)
+      .is('activation_change_started_at', null)
 
     // 4. Obtener las citas de los próximos 7 días para validar disponibilidad
     const today = new Date()
@@ -178,6 +180,10 @@ export async function POST(request: NextRequest) {
 
     // 7. Si la intención es agendar cita y la fecha/hora extraídas por la IA son válidas
     if (aiResult.intent === 'BOOK_APPOINTMENT' && isValidDate(aiResult.extracted_date) && isValidTime(aiResult.extracted_time)) {
+      if (!doctors?.length) {
+        await sendWhatsAppMessage(patientPhone, 'No hay médicos disponibles para agendar por WhatsApp. Comunícate con la clínica para coordinar tu cita.')
+        return NextResponse.json({ status: 'no_active_doctors' })
+      }
       
       // 7.1 Si el paciente no está registrado, crearlo automáticamente con ficha básica
       if (!patient) {

@@ -145,6 +145,7 @@ export interface StudyRequestRow {
 /** Fila de user_profiles con los datos que usan los documentos con membrete. */
 export interface DoctorProfileRow {
   id?: string
+  is_active?: boolean
   first_name?: string | null
   last_name?: string | null
   gender?: string | null
