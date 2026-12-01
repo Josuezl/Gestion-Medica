@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
+import { LOGIN_BAJA, MENSAJE_CUENTA_DADA_DE_BAJA } from '@/utils/bajaMiembros'
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -30,6 +31,7 @@ export async function updateSession(request: NextRequest) {
   // Obtener el usuario actual de forma segura
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser()
 
   const pathname = request.nextUrl.pathname
@@ -40,6 +42,24 @@ export async function updateSession(request: NextRequest) {
   const isAuthRoute = pathname === '/login'
   // El flujo de fijar contraseña llega desde el email SIN sesión previa: debe permitirse.
   const isSetPasswordFlow = pathname.startsWith('/set-password') || pathname.startsWith('/auth/confirm')
+  const isApi = pathname.startsWith('/api/')
+  const isProtected = isDashboardRoute || pathname.startsWith('/superadmin') ||
+    pathname.startsWith('/api/guardar/') || pathname.includes('/print') || isSetPasswordFlow
+
+  // El layout, los guardas de autenticación y RLS verifican el perfil de las sesiones vigentes.
+  if ((isProtected || isAuthRoute) &&
+    (authError?.code === 'user_banned' || (user?.banned_until && Date.parse(user.banned_until) > Date.now()))) {
+    const response = isApi
+      ? NextResponse.json({ error: MENSAJE_CUENTA_DADA_DE_BAJA }, { status: 403 })
+      : isAuthRoute
+        ? supabaseResponse
+        : NextResponse.redirect(new URL(LOGIN_BAJA, request.url), 303)
+    // Conserva la eliminación de cookies cuando el token ya fue rechazado por Auth.
+    if (response !== supabaseResponse) {
+      supabaseResponse.cookies.getAll().forEach(cookie => response.cookies.set(cookie))
+    }
+    return response
+  }
 
   // Redirigir a login si intenta entrar al dashboard sin estar autenticado
   if (!user && isDashboardRoute) {

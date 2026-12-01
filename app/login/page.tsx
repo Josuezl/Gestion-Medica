@@ -1,12 +1,21 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { Suspense, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { login } from '../auth/actions'
 import { Lock, Mail, Loader2, ArrowRight } from 'lucide-react'
 import Link from 'next/link'
+import { MENSAJE_CUENTA_DADA_DE_BAJA } from '@/utils/bajaMiembros'
 
 export default function LoginPage() {
-  const [error, setError] = useState<string | null>(null)
+  return <Suspense><LoginForm /></Suspense>
+}
+
+function LoginForm() {
+  const params = useSearchParams()
+  const [error, setError] = useState<string | null>(
+    params.get('motivo') === 'baja' ? MENSAJE_CUENTA_DADA_DE_BAJA : null,
+  )
   const [loading, setLoading] = useState(false)
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {

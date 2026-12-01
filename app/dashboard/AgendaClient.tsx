@@ -67,7 +67,12 @@ export interface Appointment {
   doctor_id: string
   location_id: string | null
   patients: Patient | null
-  user_profiles?: { is_dentist: boolean | null } | null
+  user_profiles?: {
+    is_dentist: boolean | null
+    first_name?: string | null
+    last_name?: string | null
+    gender?: string | null
+  } | null
   // Solicitud del portal público vinculada (solo citas PENDING_REVIEW; join uno-a-muchos).
   booking_requests?: {
     id: string
@@ -373,7 +378,10 @@ export default function AgendaClient({ initialAppointments, loadedRangeStart, lo
         const updated = patchAppointment(existing, action.row)
         if (existing.doctor_id !== updated.doctor_id) {
           const doctor = doctors.find(doctor => doctor.id === updated.doctor_id)
-          updated.user_profiles = doctor ? { is_dentist: doctor.is_dentist ?? null } : null
+          updated.user_profiles = doctor ? {
+            first_name: doctor.first_name, last_name: doctor.last_name,
+            gender: doctor.gender, is_dentist: doctor.is_dentist ?? null,
+          } : null
           queueFetch(action.id)
         }
         setLiveAppointments(prev => new Map(prev).set(action.id, updated))
@@ -1031,6 +1039,7 @@ export default function AgendaClient({ initialAppointments, loadedRangeStart, lo
     if (!showForm) return null
     
     const isEdit = !!editAppointment
+    const asignacionHistorica = editAppointment && !doctors.some(doctor => doctor.id === editAppointment.doctor_id)
     // Los inputs del formulario son hora de pared de Honduras (la acción guarda con `-06:00`),
     // así que los defaults de edición se derivan en hora de Honduras, no la local del runtime.
     const defaultDate = editAppointment ? ymdHN(editAppointment.scheduled_at) : formatDateYMD(selectedDate)
@@ -1041,6 +1050,7 @@ export default function AgendaClient({ initialAppointments, loadedRangeStart, lo
       setFormError(null)
       setIsSubmitting(true)
       const formData = new FormData(e.currentTarget)
+      if (asignacionHistorica && !formData.get('doctor_id')) formData.set('doctor_id', editAppointment.doctor_id)
       
       const dateVal = formData.get('date') as string
       const timeVal = formData.get('time') as string
@@ -1224,11 +1234,18 @@ export default function AgendaClient({ initialAppointments, loadedRangeStart, lo
 
             <div className="form-group">
               <label className="form-label">Doctor *</label>
-              <select name="doctor_id" className="form-input" required defaultValue={editAppointment?.doctor_id || (selectedDoctorId !== 'all' ? selectedDoctorId : currentDoctor.id)}>
+              <select name="doctor_id" className="form-input" required={!asignacionHistorica}
+                defaultValue={asignacionHistorica ? '' : editAppointment?.doctor_id || (selectedDoctorId !== 'all' ? selectedDoctorId : currentDoctor.id)}>
+                {asignacionHistorica && <option value="">Conservar médico asignado</option>}
                 {doctors.map(d => (
                   <option key={d.id} value={d.id}>{doctorShortName(d.first_name, d.last_name, d.gender)}</option>
                 ))}
               </select>
+              {asignacionHistorica && editAppointment.user_profiles && (
+                <small>Médico asignado: {doctorShortName(
+                  editAppointment.user_profiles.first_name, editAppointment.user_profiles.last_name, editAppointment.user_profiles.gender,
+                )}</small>
+              )}
             </div>
 
             {locations.length > 0 && (

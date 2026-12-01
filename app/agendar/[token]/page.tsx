@@ -24,14 +24,16 @@ export default async function PublicBookingPage({ params }: { params: Promise<{ 
 
     if (link) {
       const [{ data: doctor }, { data: clinic }, location] = await Promise.all([
-        admin.from('user_profiles').select('first_name, last_name, gender').eq('id', link.doctor_id).single(),
+        admin.from('user_profiles').select('first_name, last_name, gender')
+          .eq('id', link.doctor_id).eq('clinic_id', link.clinic_id).eq('is_active', true)
+          .is('activation_change_started_at', null).maybeSingle(),
         admin.from('clinics').select('name').eq('id', link.clinic_id).single(),
         link.location_id
           ? admin.from('locations').select('name').eq('id', link.location_id).single().then(r => r.data)
           : Promise.resolve(null),
       ])
-      display = {
-        doctorName: doctorShortName(doctor?.first_name, doctor?.last_name, doctor?.gender),
+      if (doctor) display = {
+        doctorName: doctorShortName(doctor.first_name, doctor.last_name, doctor.gender),
         clinicName: clinic?.name || 'Clínica',
         locationName: location?.name || null,
       }

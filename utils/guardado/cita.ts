@@ -6,6 +6,17 @@ import { createClient } from '@/utils/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { isValidAppointmentStatus, isCreatableAppointmentStatus } from '@/utils/validation'
 import { safeErrorMessage } from '@/utils/errors'
+import { ESTADOS_CITA_QUE_BLOQUEAN_BAJA } from '@/utils/bajaMiembros'
+
+const DOCTOR_INACTIVO = 'Selecciona un médico activo de la clínica.'
+
+async function medicoActivo(supabase: Awaited<ReturnType<typeof createClient>>, clinicId: string, doctorId: string) {
+  const { data } = await supabase.from('user_profiles').select('id')
+    .eq('id', doctorId).eq('clinic_id', clinicId).eq('is_active', true)
+    .is('activation_change_started_at', null)
+    .in('role', ['ADMIN', 'DOCTOR']).maybeSingle()
+  return !!data
+}
 
 /**
  * ¿La clínica tiene clínicas (locations) activas? Si las tiene, la cita debe asignarse a
@@ -91,6 +102,7 @@ export async function crearCita(formData: FormData) {
   // Combinar fecha y hora en formato ISO string
   // Indicamos explícitamente que la hora ingresada es de Honduras (UTC-6)
   const scheduledAt = new Date(`${dateStr}T${timeStr}:00-06:00`).toISOString()
+  if (!(await medicoActivo(supabase, profile.clinic_id, doctorId))) return { error: DOCTOR_INACTIVO }
 
   const appointmentData = {
     clinic_id: profile.clinic_id,
@@ -108,6 +120,7 @@ export async function crearCita(formData: FormData) {
     .insert([appointmentData])
 
   if (error) {
+    if (error.message === 'DOCTOR_INACTIVE') return { error: DOCTOR_INACTIVO }
     return { error: safeErrorMessage('No se pudo crear la cita. Inténtalo de nuevo.', 'createAppointment', error) }
   }
 
@@ -161,7 +174,7 @@ export async function actualizarCita(id: string, formData: FormData) {
 
   const { data: current } = await supabase
     .from('appointments')
-    .select('status')
+    .select('status, doctor_id')
     .eq('id', id)
     .eq('clinic_id', authProfile.clinic_id)
     .single()
@@ -182,6 +195,11 @@ export async function actualizarCita(id: string, formData: FormData) {
   }
 
   const scheduledAt = new Date(`${dateStr}T${timeStr}:00-06:00`).toISOString()
+  const requiereMedicoActivo = current.doctor_id !== doctorId ||
+    (Date.parse(scheduledAt) >= Date.now() && ESTADOS_CITA_QUE_BLOQUEAN_BAJA.includes(status))
+  if (requiereMedicoActivo && !(await medicoActivo(supabase, authProfile.clinic_id, doctorId))) {
+    return { error: DOCTOR_INACTIVO }
+  }
 
   const { data: updated, error } = await supabase
     .from('appointments')
@@ -199,6 +217,7 @@ export async function actualizarCita(id: string, formData: FormData) {
     .select('id')
 
   if (error) {
+    if (error.message === 'DOCTOR_INACTIVE') return { error: DOCTOR_INACTIVO }
     return { error: safeErrorMessage('No se pudo actualizar la cita. Inténtalo de nuevo.', 'updateAppointment', error) }
   }
   if (!updated || updated.length === 0) {

@@ -1,4 +1,4 @@
-import { createClient } from '@/utils/supabase/server'
+import { getSessionProfile } from '@/utils/session'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import type { PatientRow, DoctorProfileRow, ClinicRow } from '@/utils/clinicalTypes'
 
@@ -45,12 +45,8 @@ export async function loadPublicDocument<Doc = Record<string, unknown>>(table: '
   // 1) Personal autenticado de la misma clínica → acceso sin código.
   let authorized = false
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (user) {
-      const { data: profile } = await admin.from('user_profiles').select('clinic_id').eq('id', user.id).single()
-      if (profile?.clinic_id === doc.clinic_id) authorized = true
-    }
+    const session = await getSessionProfile()
+    if (session?.profile && session.profile.clinic_id === doc.clinic_id) authorized = true
   } catch {
     // sin sesión válida → se evalúa el código
   }

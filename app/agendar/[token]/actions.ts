@@ -39,9 +39,11 @@ async function resolveActiveLink(admin: ReturnType<typeof createAdminClient>, to
   if (typeof token !== 'string' || !TOKEN_RE.test(token)) return null
   const { data } = await admin
     .from('public_booking_links')
-    .select('id, clinic_id, doctor_id, location_id')
+    .select('id, clinic_id, doctor_id, location_id, doctor:user_profiles!public_booking_links_doctor_id_fkey!inner(is_active, activation_change_started_at)')
     .eq('token', token)
     .eq('is_active', true)
+    .eq('doctor.is_active', true)
+    .is('doctor.activation_change_started_at', null)
     .maybeSingle()
   return data
 }
@@ -260,7 +262,7 @@ export async function submitBooking(
       if (msg.includes('IP_PENDING') || msg.includes('PATIENT_PENDING')) {
         return { error: 'Ya tienes una solicitud de cita pendiente de aprobación con este médico. Consulta su estado con tu código o comunícate con la clínica.' }
       }
-      if (msg.includes('LINK_INACTIVE')) return { error: LINK_ERROR }
+      if (msg.includes('LINK_INACTIVE') || msg.includes('DOCTOR_INACTIVE')) return { error: LINK_ERROR }
       return { error: safeErrorMessage('No se pudo agendar la cita. Inténtalo de nuevo.', 'submitBooking', error) }
     }
 

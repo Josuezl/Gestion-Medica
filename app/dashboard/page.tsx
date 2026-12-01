@@ -58,7 +58,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       duration_minutes,
       doctor_id,
       location_id,
-      user_profiles!doctor_id(is_dentist),
+      user_profiles!doctor_id(first_name, last_name, gender, is_dentist),
       patients (
         id,
         first_name,
@@ -87,6 +87,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     .select('id, first_name, last_name, role, gender, is_dentist')
     .eq('clinic_id', clinicId || '')
     .in('role', ['ADMIN', 'DOCTOR'])
+    .eq('is_active', true)
+    .is('activation_change_started_at', null)
     .order('first_name', { ascending: true })
 
   // 5. Obtener clínicas

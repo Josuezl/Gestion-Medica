@@ -46,6 +46,8 @@ export async function saveDoctorSchedule(
     .eq('id', doctorId)
     .eq('clinic_id', session.clinicId)
     .in('role', ['ADMIN', 'DOCTOR'])
+    .eq('is_active', true)
+    .is('activation_change_started_at', null)
     .maybeSingle()
   if (!doctor) return { error: 'Médico no válido.' }
 
@@ -117,6 +119,8 @@ export async function createDoctorBlock(
     .eq('id', doctorId)
     .eq('clinic_id', session.clinicId)
     .in('role', ['ADMIN', 'DOCTOR'])
+    .eq('is_active', true)
+    .is('activation_change_started_at', null)
     .maybeSingle()
   if (!doctor) return { error: 'Médico no válido.' }
 
