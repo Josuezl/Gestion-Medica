@@ -58,8 +58,8 @@ test('el admin puede dar de baja y reactivar a un médico después de cancelar s
       await fila.getByRole('button', { name: 'Dar de baja', exact: true }).click()
     }
     await confirmarBaja()
-    await expect(comoAdmin.getByRole('alert')).toContainText('1 cita futura activa')
-    await expect(comoAdmin.getByRole('alert')).toContainText('Fechas (hora de Honduras)')
+    await expect(comoAdmin.getByRole('alert').filter({ hasText: 'El miembro tiene' })).toContainText('1 cita futura activa')
+    await expect(comoAdmin.getByRole('alert').filter({ hasText: 'El miembro tiene' })).toContainText('Fechas (hora de Honduras)')
 
     await rest(`appointments?id=eq.${appointmentId}`, { method: 'PATCH', body: JSON.stringify({ status: 'CANCELLED' }) })
     await confirmarBaja()
