@@ -14,6 +14,7 @@ export function mensajeTrabajoPendiente(citas: number, solicitudes: number, fech
     solicitudes ? (solicitudes === 1 ? '1 solicitud pendiente' : `${solicitudes} solicitudes pendientes`) : '',
   ].filter(Boolean).join(' y ')
   const detalle = [...new Set(fechas)].sort().slice(0, MAX_FECHAS_BAJA).map(formatDateTimeHN).join(' · ')
-  const proximas = detalle ? ` Fechas (hora de Honduras): ${detalle}.` : ''
+  // «p. m.» ya termina en punto: no se agrega otro.
+  const proximas = detalle ? ` Fechas (hora de Honduras): ${detalle}${detalle.endsWith('.') ? '' : '.'}` : ''
   return `El miembro tiene ${cantidad}.${proximas} Reasigna o cancela las citas y resuelve las solicitudes pendientes antes de darlo de baja.`
 }
