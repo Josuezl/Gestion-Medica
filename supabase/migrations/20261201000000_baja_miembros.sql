@@ -48,10 +48,10 @@ begin
     if v_count + v_reserved >= v_max_doctors then
       raise exception 'Límite de médicos alcanzado (máx %).', v_max_doctors;
     end if;
-  elsif new.role in ('ASSISTANT', 'NURSE') then
+  elsif new.role = 'ASSISTANT' then
     select count(*) filter (where coalesce(is_active, true)),
            count(*) filter (where not is_active and activation_change_started_at is not null)
-      into v_count, v_reserved from user_profiles where clinic_id = new.clinic_id and role in ('ASSISTANT', 'NURSE')
+      into v_count, v_reserved from user_profiles where clinic_id = new.clinic_id and role = 'ASSISTANT'
       and id is distinct from new.id;
     if v_count + v_reserved >= v_max_assistants then
       raise exception 'Límite de asistentes alcanzado (máx %).', v_max_assistants;
@@ -117,11 +117,6 @@ as $$
   select public.current_clinic_id();
 $$;
 
--- Los reportes siguen leyendo los mismos registros históricos. RLS valida
--- al usuario que consulta, incluso si presenta un access token anterior.
-alter function public.clinic_report(integer, date) security invoker;
-alter function public.clinic_report_detail(text, integer, date) security invoker;
-
 create or replace function public.is_platform_admin() returns boolean
   language sql stable security definer
   set search_path to public
@@ -142,7 +137,7 @@ BEGIN
     'por_plan',            (SELECT jsonb_object_agg(plan_code, n)
                             FROM (SELECT plan_code, count(*) n FROM clinics GROUP BY plan_code) s),
     'total_medicos',       (SELECT count(*) FROM user_profiles WHERE role = 'DOCTOR' AND is_active),
-    'total_asistentes',    (SELECT count(*) FROM user_profiles WHERE role IN ('ASSISTANT', 'NURSE') AND is_active),
+    'total_asistentes',    (SELECT count(*) FROM user_profiles WHERE role = 'ASSISTANT' AND is_active),
     'total_pacientes',     (SELECT count(*) FROM patients),
     'almacenamiento_bytes',(SELECT coalesce(sum((metadata->>'size')::bigint), 0)
                             FROM storage.objects WHERE bucket_id = ANY (ARRAY['prescriptions','medical-studies','signatures']))
@@ -159,7 +154,7 @@ BEGIN
   RETURN QUERY
   SELECT c.id, c.name::text, c.plan_code::text,
     (SELECT count(*)::int FROM user_profiles u WHERE u.clinic_id = c.id AND u.role = 'DOCTOR' AND u.is_active),
-    (SELECT count(*)::int FROM user_profiles u WHERE u.clinic_id = c.id AND u.role IN ('ASSISTANT', 'NURSE') AND u.is_active),
+    (SELECT count(*)::int FROM user_profiles u WHERE u.clinic_id = c.id AND u.role = 'ASSISTANT' AND u.is_active),
     (SELECT count(*)::int FROM patients p WHERE p.clinic_id = c.id),
     coalesce((SELECT sum((o.metadata->>'size')::bigint) FROM storage.objects o
               WHERE o.bucket_id = ANY (ARRAY['recetas','estudios','firmas'])

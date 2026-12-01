@@ -46,13 +46,9 @@ export async function updateSession(request: NextRequest) {
   const isProtected = isDashboardRoute || pathname.startsWith('/superadmin') ||
     pathname.startsWith('/api/guardar/') || pathname.includes('/print') || isSetPasswordFlow
 
-  // Un access token emitido antes de la baja puede seguir vigente. Verifica
-  // el estado actual del perfil antes de dejarlo entrar o ejecutar mutaciones.
-  const { data: deactivated } = user && (isProtected || isAuthRoute)
-    ? await supabase.rpc('is_profile_deactivated')
-    : { data: false }
+  // El layout, los guardas de autenticación y RLS verifican el perfil de las sesiones vigentes.
   if ((isProtected || isAuthRoute) &&
-    (deactivated || authError?.code === 'user_banned' || (user?.banned_until && Date.parse(user.banned_until) > Date.now()))) {
+    (authError?.code === 'user_banned' || (user?.banned_until && Date.parse(user.banned_until) > Date.now()))) {
     const response = isApi
       ? NextResponse.json({ error: MENSAJE_CUENTA_DADA_DE_BAJA }, { status: 403 })
       : isAuthRoute
