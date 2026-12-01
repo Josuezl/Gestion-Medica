@@ -33,11 +33,12 @@ test('el admin puede dar de baja y reactivar a un médico después de cancelar s
   try {
     const { error: profileError } = await supabase.from('user_profiles').upsert({
       id: doctorId, clinic_id: CLINICA_E2E, default_location_id: SEDE_E2E,
-      first_name: 'Médico', last_name: 'Baja E2E', role: 'DOCTOR', email, is_org_admin: false,
+      first_name: 'Médico', last_name: 'Baja E2E', role: 'DOCTOR', is_org_admin: false,
     })
     if (profileError) throw profileError
     await rest('patients', { method: 'POST', body: JSON.stringify({
-      id: patientId, clinic_id: CLINICA_E2E, location_id: SEDE_E2E, first_name: 'Paciente', last_name: 'Baja E2E',
+      id: patientId, clinic_id: CLINICA_E2E, location_id: SEDE_E2E,
+      first_name: 'Paciente', last_name: 'Baja E2E', birth_date: '1990-05-01',
     }) })
     await rest('appointments', { method: 'POST', body: JSON.stringify({
       id: appointmentId, clinic_id: CLINICA_E2E, location_id: SEDE_E2E, doctor_id: doctorId,
