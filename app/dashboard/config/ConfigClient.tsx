@@ -761,7 +761,7 @@ export default function ConfigClient({
                     <button
                       type="button"
                       onClick={() => openEditMember(member)}
-                      style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.8rem', fontWeight: 600 }}
+                      style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.8rem', fontWeight: 600, verticalAlign: 'middle' }}
                     >
                       <Edit size={14} /> Editar
                     </button>
@@ -770,7 +770,7 @@ export default function ConfigClient({
                         type="button"
                         onClick={() => changeMemberStatus(member, false)}
                         disabled={memberStatusBusy}
-                        style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}
+                        style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, marginLeft: '1rem', display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}
                       >
                         Dar de baja
                       </button>
