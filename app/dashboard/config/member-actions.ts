@@ -5,12 +5,14 @@ import { requireOrgAdmin } from '@/utils/auth-guard'
 import { ESTADOS_CITA_QUE_BLOQUEAN_BAJA, MAX_FECHAS_BAJA, mensajeTrabajoPendiente } from '@/utils/bajaMiembros'
 import { createAdminClient } from '@/utils/supabase/admin'
 import { safeErrorMessage } from '@/utils/errors'
+import { resendUserInvite } from '@/utils/provisioning'
 
 const ACCESS_ERROR = 'No tienes permiso para cambiar el estado de este miembro.'
 // Una petición que se interrumpe puede retomarse después de que expire su turno.
 const CHANGE_TIMEOUT_MS = 5 * 60 * 1000
 const CHANGE_PENDING = 'Ya se está cambiando el estado de este miembro. Si no se completa, inténtalo de nuevo en cinco minutos.'
 const CAPACITY_ERROR = 'No hay licencias disponibles para reactivar a este miembro.'
+const ACTIVATED_ERROR = 'Este miembro ya activó su cuenta. Para cambiarle el correo, dale de baja y crea una cuenta nueva.'
 
 async function obtenerMiembro(memberId: string) {
   const ctx = await requireOrgAdmin()
@@ -26,6 +28,110 @@ async function obtenerMiembro(memberId: string) {
 }
 
 type AdminClient = ReturnType<typeof createAdminClient>
+
+async function buscarMiembroParaCorreo(memberId: string, changing = false) {
+  const ctx = await requireOrgAdmin()
+  if (!ctx) return { error: 'No tienes permiso para editar este miembro.' }
+  if (changing && ctx.user.id === memberId) return { error: 'No puedes cambiar tu propio correo desde Equipo.' }
+
+  const admin = createAdminClient()
+  const { data: member, error: profileError } = await admin.from('user_profiles')
+    .select('first_name, role, is_active, activation_change_started_at')
+    .eq('id', memberId).eq('clinic_id', ctx.clinicId).maybeSingle()
+  if (profileError) {
+    return { error: safeErrorMessage('No se pudo consultar el miembro.', 'correoMiembro:perfil', profileError) }
+  }
+  if (!member) return { error: 'No tienes permiso para editar este miembro.' }
+  if (changing && member.is_active === false) return { error: 'Este miembro está dado de baja.' }
+  if (changing && member.activation_change_started_at) return { error: CHANGE_PENDING }
+
+  const { data, error } = await admin.auth.admin.getUserById(memberId)
+  if (error || !data.user) {
+    return { error: safeErrorMessage('No se pudo consultar el correo de acceso.', 'correoMiembro:auth', error) }
+  }
+  // La verificación del enlace establece last_sign_in_at antes de que se pueda fijar la contraseña.
+  const activated = !!data.user.last_sign_in_at
+  if (changing && activated) return { error: ACTIVATED_ERROR }
+  return { admin, member, clinicName: ctx.clinicName, email: data.user.email ?? null, activated }
+}
+
+export async function getMemberAccess(memberId: string) {
+  const result = await buscarMiembroParaCorreo(memberId)
+  if (result.error !== undefined) return { error: result.error }
+  return { email: result.email, activated: result.activated }
+}
+
+// GoTrue también puede devolver unexpected_failure si la restricción de correo único
+// rechaza la actualización. Consulta Auth solo en ese caso para distinguir un duplicado.
+async function correoRegistrado(admin: AdminClient, email: string, memberId: string) {
+  const perPage = 100
+  for (let page = 1; ; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage })
+    if (error) return false
+    if (data.users.some(user => user.id !== memberId && user.email?.toLowerCase() === email)) return true
+    if (data.users.length < perPage) return false
+  }
+}
+
+export async function changeMemberEmail(memberId: string, newEmail: string) {
+  const result = await buscarMiembroParaCorreo(memberId, true)
+  if (result.error !== undefined) return { error: result.error }
+  const email = typeof newEmail === 'string' ? newEmail.trim().toLowerCase() : ''
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { error: 'Ingresa un correo electrónico válido.' }
+  }
+  if (email === result.email?.toLowerCase()) return { error: 'El correo nuevo debe ser distinto del actual.' }
+
+  const { admin } = result
+  // GoTrue borra el token de confirmación al confirmar el correo y revoca los enlaces
+  // pendientes en la misma transacción del cambio, incluso si después falla el reenvío.
+  const { error } = await admin.auth.admin.updateUserById(memberId, { email, email_confirm: true })
+  if (error) {
+    if (error.code === 'email_exists' || error.code === 'user_already_exists' ||
+        (error.code === 'unexpected_failure' && await correoRegistrado(admin, email, memberId))) {
+      return { error: 'Ese correo ya está registrado en el sistema.' }
+    }
+    if (error.code === 'email_address_invalid' || error.code === 'validation_failed') {
+      return { error: 'Ingresa un correo electrónico válido.' }
+    }
+    return { error: safeErrorMessage('No se pudo cambiar el correo de acceso.', 'changeMemberEmail', error) }
+  }
+
+  const invite = await enviarInvitacionMiembro(result, memberId, email)
+  revalidatePath('/dashboard/config')
+  return {
+    success: true as const,
+    emailError: invite.error
+      ? safeErrorMessage('Se cambió el correo, pero no se pudo reenviar la invitación.', 'changeMemberEmail:invite', invite.error)
+      : undefined,
+  }
+}
+
+function enviarInvitacionMiembro(
+  { member, clinicName }: { member: { first_name: string | null; role: string }; clinicName: string },
+  memberId: string,
+  email: string,
+) {
+  return resendUserInvite({
+    userId: memberId,
+    email,
+    firstName: member.first_name || 'Usuario',
+    clinicName,
+    role: member.role,
+  }).catch((error: unknown) => ({ error }))
+}
+
+export async function resendMemberInvite(memberId: string) {
+  const result = await buscarMiembroParaCorreo(memberId, true)
+  if (result.error !== undefined) return { error: result.error }
+  if (!result.email) return { error: 'El miembro no tiene un correo de acceso.' }
+
+  const invite = await enviarInvitacionMiembro(result, memberId, result.email)
+  if (invite.error) {
+    return { error: safeErrorMessage('No se pudo reenviar la invitación.', 'resendMemberInvite', invite.error) }
+  }
+  return { success: true as const, email: result.email }
+}
 
 function miembroEditable(admin: AdminClient, memberId: string, clinicId: string, values: {
   is_active?: boolean

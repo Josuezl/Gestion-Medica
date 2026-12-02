@@ -107,7 +107,7 @@ export async function resendUserInvite(params: {
     options: { redirectTo: `${SITE_URL}/auth/confirm` },
   })
 
-  if (linkError || !linkData?.properties?.hashed_token) {
+  if (linkError || linkData?.user?.id !== params.userId || !linkData?.properties?.hashed_token) {
     return { error: linkError?.message || 'No se pudo regenerar el enlace.' }
   }
 
