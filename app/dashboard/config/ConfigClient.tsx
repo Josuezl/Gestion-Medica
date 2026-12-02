@@ -1,8 +1,8 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { sendInvitation, revokeInvitation, updateClinicInfo, createLocation, toggleLocationStatus, updateLocation, updateTeamMember, uploadMemberSignature, uploadMemberLogo, uploadClinicLogo } from './actions'
-import { deactivateTeamMember, reactivateTeamMember } from './member-actions'
+import { changeMemberEmail, deactivateTeamMember, getMemberAccess, reactivateTeamMember, resendMemberInvite } from './member-actions'
 import { formatDateTimeHN } from '@/utils/datetime'
 import { Users, Building2, UserPlus, Trash2, Mail, Shield, User, MapPin, Plus, Power, Edit, HardDrive, Stamp, Loader2, Stethoscope, Image as ImageIcon } from 'lucide-react'
 
@@ -87,6 +87,114 @@ interface ConfigClientProps {
   maxStorageMb: number
 }
 
+function MemberAccess({ memberId, canChange, onBusyChange }: {
+  memberId: string
+  canChange: boolean
+  onBusyChange: (busy: boolean) => void
+}) {
+  const [access, setAccess] = useState<Awaited<ReturnType<typeof getMemberAccess>> | null>(null)
+  const [newEmail, setNewEmail] = useState('')
+  const [busy, setBusy] = useState<'change' | 'resend' | null>(null)
+  const [feedback, setFeedback] = useState<{ message: string; error?: boolean } | null>(null)
+
+  useEffect(() => {
+    let mounted = true
+    getMemberAccess(memberId).then(result => {
+      if (mounted) setAccess(result)
+    }).catch(() => {
+      if (mounted) setAccess({ error: 'No se pudo consultar el correo de acceso.' })
+    })
+    return () => { mounted = false }
+  }, [memberId])
+
+  async function changeEmail(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const email = newEmail.trim().toLowerCase()
+    if (busy || !window.confirm(`¿Cambiar el correo a ${email} y reenviar la invitación? El enlace anterior dejará de funcionar.`)) return
+    await sendInvite('change', email)
+  }
+
+  async function sendInvite(operation: 'change' | 'resend', email = '') {
+    if (busy) return
+    setBusy(operation)
+    onBusyChange(true)
+    setFeedback(null)
+    try {
+      if (operation === 'change') {
+        const result = await changeMemberEmail(memberId, email)
+        if (result.success) {
+          setAccess({ email, activated: false })
+          setNewEmail('')
+          setFeedback(result.emailError
+            ? { message: result.emailError, error: true }
+            : { message: `Correo actualizado. Invitación reenviada a ${email}.` })
+        } else {
+          setFeedback({ message: result.error, error: true })
+        }
+      } else {
+        const result = await resendMemberInvite(memberId)
+        if (result.success) {
+          setAccess({ email: result.email, activated: false })
+          setFeedback({ message: `Invitación reenviada a ${result.email}.` })
+        } else {
+          setFeedback({ message: result.error, error: true })
+        }
+      }
+    } catch {
+      setFeedback({ message: 'No se pudo confirmar el resultado. Vuelve a abrir el editor para consultar el correo de acceso.', error: true })
+    } finally {
+      setBusy(null)
+      onBusyChange(false)
+    }
+  }
+
+  const email = access?.email
+  const message = access?.error ? { message: access.error, error: true } : feedback
+
+  return (
+    <section aria-labelledby="member-access-heading" style={{ paddingBottom: '1rem', marginBottom: '1rem', borderBottom: '1px solid #e2e8f0' }}>
+      <h4 id="member-access-heading" style={{ margin: '0 0 0.5rem', fontSize: '0.9rem' }}>Correo de acceso</h4>
+      {!access && <p role="status" style={{ fontSize: '0.85rem' }}>Consultando correo de acceso…</p>}
+      {access && !access.error && (
+        <>
+          <p style={{ margin: '0 0 0.5rem', overflowWrap: 'anywhere' }}>{email || 'Sin correo registrado'}</p>
+          <span className={`badge ${access.activated ? 'badge-success' : 'badge-warning'}`}>
+            {access.activated ? 'Cuenta activada' : 'Pendiente de activar'}
+          </span>
+          {canChange && !access.activated && (
+            <form onSubmit={changeEmail} style={{ marginTop: '0.75rem' }}>
+              <div className="form-group">
+                <label htmlFor="member-new-email" className="form-label">Correo nuevo</label>
+                <input id="member-new-email" className="form-input" type="email" autoComplete="off"
+                  maxLength={254} value={newEmail} onChange={event => setNewEmail(event.target.value)}
+                  disabled={!!busy} required />
+              </div>
+              <div className="action-row">
+                <button type="submit" className="btn btn-primary" disabled={!!busy} style={{ whiteSpace: 'normal' }}>
+                  {busy === 'change' ? 'Cambiando correo…' : 'Cambiar correo y reenviar invitación'}
+                </button>
+                {email && (
+                  <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => sendInvite('resend')}>
+                    {busy === 'resend' ? 'Reenviando…' : 'Reenviar invitación'}
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+        </>
+      )}
+      {message && (
+        <p role={message.error ? 'alert' : 'status'} style={{
+          padding: '0.75rem', borderRadius: '6px', margin: '0.75rem 0 0', fontSize: '0.9rem', overflowWrap: 'anywhere',
+          background: message.error ? '#fee2e2' : '#dcfce7', color: message.error ? '#b91c1c' : '#166534',
+        }}>
+          {message.message}
+        </p>
+      )}
+    </section>
+  )
+}
+
 export default function ConfigClient({
   clinic,
   teamMembers,
@@ -125,6 +233,7 @@ export default function ConfigClient({
   // Edición de un miembro del equipo (médico/asistente)
   const [editMember, setEditMember] = useState<EditMemberForm | null>(null)
   const [memberSaving, setMemberSaving] = useState(false)
+  const [memberAccessBusy, setMemberAccessBusy] = useState(false)
   const [memberError, setMemberError] = useState<string | null>(null)
   const [memberStatusError, setMemberStatusError] = useState<string | null>(null)
   const [memberStatusBusy, setMemberStatusBusy] = useState(false)
@@ -370,13 +479,20 @@ export default function ConfigClient({
       {/* Modal: editar datos de un miembro del equipo */}
       {editMember && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
-          <div className="card modal-card" style={{ maxWidth: '520px', width: '100%' }}>
-            <h3 style={{ margin: '0 0 1.25rem', fontSize: '1.1rem' }}>Editar miembro</h3>
+          <div className="card modal-card" role="dialog" aria-modal="true" aria-labelledby="edit-member-heading" style={{ maxWidth: '520px', width: '100%' }}>
+            <h3 id="edit-member-heading" style={{ margin: '0 0 1.25rem', fontSize: '1.1rem' }}>Editar miembro</h3>
             {memberError && (
               <div style={{ padding: '0.75rem', background: '#fee2e2', color: '#b91c1c', borderRadius: '6px', marginBottom: '1rem', fontSize: '0.9rem' }}>
                 {memberError}
               </div>
             )}
+            <MemberAccess
+              key={editMember.id}
+              memberId={editMember.id}
+              canChange={editMember.id !== currentUserId && teamMembers.some(member =>
+                member.id === editMember.id && member.is_active !== false && !member.activation_change_started_at)}
+              onBusyChange={setMemberAccessBusy}
+            />
             <div className="grid-2">
               <div className="form-group">
                 <label className="form-label">Nombre(s)</label>
@@ -554,8 +670,8 @@ export default function ConfigClient({
             )}
 
             <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
-              <button type="button" className="btn btn-secondary" onClick={() => setEditMember(null)} disabled={memberSaving || memberLogoUploading}>Cancelar</button>
-              <button type="button" className="btn btn-primary" onClick={handleSaveMember} disabled={memberSaving || memberLogoUploading}>
+              <button type="button" className="btn btn-secondary" onClick={() => setEditMember(null)} disabled={memberSaving || memberLogoUploading || memberAccessBusy}>Cancelar</button>
+              <button type="button" className="btn btn-primary" onClick={handleSaveMember} disabled={memberSaving || memberLogoUploading || memberAccessBusy}>
                 {memberSaving ? 'Guardando...' : 'Guardar Cambios'}
               </button>
             </div>
