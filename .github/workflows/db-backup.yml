@@ -129,17 +129,25 @@ jobs:
           COMPLETO=no
           if [ "$(date -u +%u)" = 7 ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then COMPLETO=si; fi
           EXCLUIR="-x storage.buckets_vectors -x storage.vector_indexes"
-          # Tablas internas de auth/storage que la nube ya tiene y la base local de prueba todavía no
-          # (Supabase las agrega en la nube antes que en el CLI). Sin esto la restauración falla y no
-          # sube nada: pasó del 2026-11-04 al 11-10 con storage.bucket_lifecycle_states y
-          # storage.lifecycle_abandoned_artifacts. Se excluyen solas y quedan avisadas en el resumen.
-          LISTAR="select table_schema||'.'||table_name from information_schema.tables
-                  where table_schema in ('auth','storage') and table_type='BASE TABLE' order by 1"
-          docker exec supabase_db_restaurar psql -U postgres -d postgres -At -c "$LISTAR" | LC_ALL=C sort > /tmp/tablas-local.txt
-          docker exec supabase_db_restaurar psql "$SUPABASE_DB_URL" -At -c "$LISTAR" | LC_ALL=C sort > /tmp/tablas-prod.txt
-          test -s /tmp/tablas-local.txt && test -s /tmp/tablas-prod.txt || { echo "No se pudieron listar las tablas internas"; exit 1; }
-          for t in $(LC_ALL=C comm -13 /tmp/tablas-local.txt /tmp/tablas-prod.txt); do
-            echo "::warning::Tabla interna nueva en producción, excluida del respaldo de datos: $t"
+          # Tablas internas de auth/storage que en la nube tienen tablas o columnas que la base local
+          # de prueba todavía no (Supabase cambia la nube antes que el CLI). Sin esto la restauración
+          # falla y no sube nada: pasó del 2026-11-04 al 11-10 con tablas nuevas de storage, y del
+          # 2026-11-17 al 12-07 con columnas nuevas (auth.one_time_tokens.link_token_hash,
+          # auth.custom_oauth_providers.client_auth_method). Se compara por columna: una tabla nueva
+          # también aparece. Se excluyen solas de los datos y quedan avisadas en el resumen. Si algún
+          # día cae auth.users, la comparación de conteos de la restauración lo detiene.
+          LISTAR="select n.nspname||'.'||c.relname||' '||a.attname
+                  from pg_attribute a
+                  join pg_class c on c.oid = a.attrelid
+                  join pg_namespace n on n.oid = c.relnamespace
+                  where n.nspname in ('auth','storage') and c.relkind in ('r','p')
+                    and a.attnum > 0 and not a.attisdropped"
+          docker exec supabase_db_restaurar psql -U postgres -d postgres -At -c "$LISTAR" | LC_ALL=C sort > /tmp/columnas-local.txt
+          docker exec supabase_db_restaurar psql "$SUPABASE_DB_URL" -At -c "$LISTAR" | LC_ALL=C sort > /tmp/columnas-prod.txt
+          test -s /tmp/columnas-local.txt && test -s /tmp/columnas-prod.txt || { echo "No se pudieron listar las columnas internas"; exit 1; }
+          LC_ALL=C comm -13 /tmp/columnas-local.txt /tmp/columnas-prod.txt > /tmp/columnas-nuevas.txt
+          for t in $(cut -d' ' -f1 /tmp/columnas-nuevas.txt | LC_ALL=C sort -u); do
+            echo "::warning::Tabla interna con cambios en producción, excluida del respaldo de datos: $t ($(grep "^$t " /tmp/columnas-nuevas.txt | cut -d' ' -f2 | paste -sd, -))"
             EXCLUIR="$EXCLUIR -x $t"
           done
           [ "$COMPLETO" = si ] || EXCLUIR="$EXCLUIR -x public.audit_logs"
