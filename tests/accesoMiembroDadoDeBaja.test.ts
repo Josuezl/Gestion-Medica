@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { POST } from '@/app/api/guardar/consulta/route'
+import DocumentCodeGate from '@/app/components/DocumentCodeGate'
 import ReporteOdontologicoPage from '@/app/consultations/[id]/print/plan-trabajo/page'
 import PrintPrescriptionPage from '@/app/prescriptions/[id]/print/page'
 import { loadPublicDocument } from '@/utils/publicDocument'
@@ -46,15 +47,39 @@ test.each([
   expect(from.mock.calls).toEqual([['user_profiles']])
 })
 
-test.each([
-  ['la receta privada', PrintPrescriptionPage],
-  ['el reporte odontológico', ReporteOdontologicoPage],
-] as const)('%s termina en 404 si RLS oculta el perfil a la sesión vigente', async (_nombre, Page) => {
+test('la receta privada termina en 404 si RLS oculta el perfil a la sesión vigente', async () => {
   const { from } = simularSesionVigente(null)
 
-  await expect(Page({ params: Promise.resolve({ id: documentId }) }))
+  await expect(PrintPrescriptionPage({ params: Promise.resolve({ id: documentId }) }))
     .rejects.toMatchObject({ digest: 'NEXT_HTTP_ERROR_FALLBACK;404' })
   expect(from.mock.calls).toEqual([['user_profiles']])
+})
+
+test('el reporte odontológico pide el código si la sesión vigente pertenece a un miembro dado de baja', async () => {
+  const { from: fromSession, rpc } = simularSesionVigente(null)
+  const document = {
+    clinic_id: clinicId,
+    doctor_id: doctorId,
+    patient_id: 'paciente-de-prueba',
+    verification_code: code,
+    tipo: 'DENTAL',
+  }
+  const from = vi.fn((name: string) => ({
+    select: () => ({
+      eq: () => ({
+        single: async () => ({ data: name === 'consultations' ? document : null }),
+      }),
+    }),
+  }))
+  vi.mocked(createAdminClient).mockReturnValue({ from } as unknown as ReturnType<typeof createAdminClient>)
+
+  const page = await ReporteOdontologicoPage({ params: Promise.resolve({ id: documentId }) })
+
+  expect(page.type).toBe(DocumentCodeGate)
+  expect(page.props.basePath).toBe(`/consultations/${documentId}/print/plan-trabajo`)
+  expect(rpc).toHaveBeenCalledWith('is_profile_deactivated')
+  expect(from.mock.calls).toEqual([['consultations']])
+  expect(fromSession.mock.calls).toEqual([['user_profiles']])
 })
 
 test.each(['consultations', 'lab_orders', 'study_requests'] as const)(
