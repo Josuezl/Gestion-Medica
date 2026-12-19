@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import Link from 'next/link'
-import { CalendarDays, CheckCircle2, ChevronLeft, ClipboardList, FileText, History, Printer, Save, X } from 'lucide-react'
+import { CalendarDays, CheckCircle2, ChevronLeft, ClipboardList, FileText, History, Printer, Save, Send, X } from 'lucide-react'
 import IconoMuela from '@/app/components/IconoMuela'
 import ConnectionBanner from '@/app/dashboard/components/ConnectionBanner'
+import WhatsAppShareModal from '@/app/dashboard/components/WhatsAppShareModal'
 import HistorySummaryModals from '@/app/dashboard/consultations/new/HistorySummaryModals'
 import { LabOrderCard, LabOrderModal, type LabOrderValue, type LastLabOrder } from '@/app/dashboard/consultations/new/LabOrderModal'
 import RecetaConsulta from '@/app/dashboard/consultations/new/RecetaConsulta'
@@ -17,7 +18,7 @@ import { calculateAge } from '@/utils/age'
 import { ANTECEDENTES, antecedenteParaMostrar } from '@/utils/antecedentes'
 import { ajustarAutoCrece, autoCrecer } from '@/utils/autoCrecer'
 import { agregarParametros } from '@/utils/camposGuardado'
-import type { ConsultationRow, PatientRow, PrescriptionRow } from '@/utils/clinicalTypes'
+import type { ConsultationRow, DoctorRef, PatientRow, PrescriptionRow } from '@/utils/clinicalTypes'
 import { formatDateTimeHN, ymdHN } from '@/utils/datetime'
 import { draftKey, formDataToFields } from '@/utils/formDraft'
 import { writeFormField } from '@/utils/formFields'
@@ -26,6 +27,7 @@ import type { guardarConsultaDental } from '@/utils/guardado/consulta-dental'
 import type { LabCatalogCategory } from '@/utils/labCatalog'
 import { parseMedicinesText } from '@/utils/medicines'
 import { validarEstado, type Denticion, type EstadoOdontograma, type TrabajoOdontologico } from '@/utils/odontograma'
+import { useAppOrigin } from '@/utils/useAppOrigin'
 import { useFormDraft } from '@/utils/useFormDraft'
 import Odontograma from '../../components/Odontograma'
 import HistorialTrabajos, { type TrabajosConsulta } from './HistorialTrabajos'
@@ -39,6 +41,7 @@ interface ConsultaAnterior extends ConsultationRow {
 
 interface Props {
   paciente: PatientRow
+  doctor: DoctorRef
   appointmentId: string | null
   consultas: ConsultaAnterior[]
   ultimaReceta?: PrescriptionRow
@@ -55,6 +58,7 @@ interface Props {
 
 interface ConsultaGuardada {
   id: string
+  verificationCode: string | null
   labOrderId: string | null
   studyRequestId: string | null
   hasMedicalLeave: boolean
@@ -111,7 +115,7 @@ function leerOdontogramaBorrador(raw?: string) {
 }
 
 export default function NuevaConsultaDentalClient({
-  paciente, appointmentId, consultas, ultimaReceta, currentUserId, denticionInicial, estadoInicial, pendientes, trabajosPrevios,
+  paciente, doctor, appointmentId, consultas, ultimaReceta, currentUserId, denticionInicial, estadoInicial, pendientes, trabajosPrevios,
   labCatalog, lastLabOrder, studyCatalog, lastStudyRequest,
 }: Props) {
   const [denticion, setDenticion] = useState(denticionInicial)
@@ -239,6 +243,7 @@ export default function NuevaConsultaDentalClient({
       }
       setConsultaGuardada({
         id: resultado.consultationId,
+        verificationCode: resultado.verificationCode ?? null,
         labOrderId: resultado.labOrderId ?? null,
         studyRequestId: resultado.studyRequestId ?? null,
         hasMedicalLeave: !!resultado.hasMedicalLeave,
@@ -255,7 +260,9 @@ export default function NuevaConsultaDentalClient({
   return (
     <div className={styles.page}>
       <ConnectionBanner />
-      {consultaGuardada && <ConsultaGuardadaModal consulta={consultaGuardada} expediente={expediente} />}
+      {consultaGuardada && (
+        <ConsultaGuardadaModal consulta={consultaGuardada} expediente={expediente} paciente={paciente} doctor={doctor} />
+      )}
       <HistorySummaryModals patient={paciente} consultations={consultas} />
 
       <header className={styles.encabezado}>
@@ -447,11 +454,15 @@ export default function NuevaConsultaDentalClient({
   )
 }
 
-/** Confirmación tras guardar (mismo estilo que la consulta médica): documentos para imprimir. */
-function ConsultaGuardadaModal({ consulta, expediente }: {
+function ConsultaGuardadaModal({ consulta, expediente, paciente, doctor }: {
   consulta: ConsultaGuardada
   expediente: string
+  paciente: Pick<PatientRow, 'first_name' | 'phone'>
+  doctor: DoctorRef
 }) {
+  const [mostrarWhatsApp, setMostrarWhatsApp] = useState(false)
+  const appUrl = useAppOrigin()
+  const { verificationCode } = consulta
   const impresion = `/consultations/${consulta.id}/print`
   const documentos = [
     { texto: 'Imprimir reporte para el paciente', href: `${impresion}/plan-trabajo` },
@@ -475,10 +486,24 @@ function ConsultaGuardadaModal({ consulta, expediente }: {
               <Printer size={16} aria-hidden="true" /> {texto}
             </a>
           ))}
+          {verificationCode && (
+            <button type="button" className="btn btn-secondary" onClick={() => setMostrarWhatsApp(true)}>
+              <Send size={16} aria-hidden="true" /> Enviar reporte por WhatsApp
+            </button>
+          )}
           <Link className="btn btn-secondary" href={expediente}>Ir al expediente</Link>
           <Link className="btn btn-secondary" href="/dashboard">Ir al dashboard</Link>
         </div>
       </div>
+      {mostrarWhatsApp && verificationCode && (
+        <WhatsAppShareModal
+          presc={{ id: consulta.id, verification_code: verificationCode, user_profiles: doctor }}
+          patient={paciente}
+          docType="dental"
+          appUrl={appUrl}
+          onClose={() => setMostrarWhatsApp(false)}
+        />
+      )}
     </div>
   )
 }
