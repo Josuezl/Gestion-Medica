@@ -275,7 +275,7 @@ test('el odontólogo guarda una caries y una obturación de pieza completa', asy
   await editor47.getByRole('button', { name: 'Aplicar' }).click()
   await page.clock.setFixedTime(new Date())
 
-  const consultaId = await finalizarConsultaDental(page)
+  const { consultationId: consultaId } = await finalizarConsultaDental(page)
   await page.goto(`/consultations/${consultaId}/print/plan-trabajo`)
   const pendientes = page.getByRole('region', { name: 'Plan de trabajo' })
   const realizados = page.getByRole('region', { name: 'Realizado en esta consulta' })
