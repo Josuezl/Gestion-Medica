@@ -112,7 +112,7 @@ test('el expediente muestra el odontograma vacío en solo lectura y permite inic
   await expect(nueva).toHaveAttribute('href', `/dashboard/odontologia/consulta/nueva?patientId=${paciente.id}`)
 })
 
-test('la consulta dental queda en el expediente, el historial médico y el reporte para el paciente', async ({ comoOdontologo, paciente }) => {
+test('la consulta dental queda en el expediente, el historial médico y el reporte para el paciente', async ({ comoOdontologo, paciente, browser, baseURL }) => {
   const expediente = `/dashboard/patients/${paciente.id}`
   const consultaId = await test.step('El odontólogo guarda una caries oclusal pendiente en la pieza 36', async () => {
     await comoOdontologo.goto(`/dashboard/odontologia/consulta/nueva?patientId=${paciente.id}`)
@@ -180,10 +180,50 @@ test('la consulta dental queda en el expediente, el historial médico y el repor
     await expect(paciente.medico.getByRole('img', { name: 'Código QR de verificación del documento' })).toBeVisible()
     const [{ verification_code }] = await rest(`consultations?select=verification_code&id=eq.${consultaId}`)
     await expect(paciente.medico.locator('.qr-code')).toHaveText(verification_code)
+
+    const contextoPaciente = await browser.newContext({ baseURL })
+    try {
+      const reporte = await contextoPaciente.newPage()
+      const ruta = `/consultations/${consultaId}/print/plan-trabajo`
+      const titulo = reporte.getByRole('heading', { name: 'Consulta y plan de tratamiento', exact: true })
+      const campoCodigo = reporte.getByPlaceholder('XXX-XXXXXX')
+      const errorCodigo = reporte.getByText('Código incorrecto. Verifique el código e intente de nuevo.')
+
+      await reporte.goto(`${ruta}?code=${verification_code}`)
+      await expect(titulo).toBeVisible()
+
+      await reporte.goto(ruta)
+      await expect(titulo).toHaveCount(0)
+      await expect(campoCodigo).toBeVisible()
+      await expect(errorCodigo).toHaveCount(0)
+
+      await reporte.goto(`${ruta}?code=XXXXXX`)
+      await expect(titulo).toHaveCount(0)
+      await expect(campoCodigo).toBeVisible()
+      await expect(errorCodigo).toBeVisible()
+    } finally {
+      await contextoPaciente.close()
+    }
+
     await paciente.medico.goto(`/verificar/${verification_code}?doc=dental`)
     await expect(paciente.medico.getByText('Paciente Odontología E2E', { exact: true })).toBeVisible()
     await expect(paciente.medico.getByText(DIAGNOSTICO_DENTAL, { exact: true })).toHaveCount(0)
   })
+})
+
+test('el reporte odontológico no se abre para una consulta médica', async ({ paciente, page }) => {
+  const [medico] = await rest(`user_profiles?select=id&clinic_id=eq.${CLINICA_E2E}&role=eq.DOCTOR&is_dentist=eq.false&limit=1`)
+  const [consulta] = await rest('consultations?select=id,verification_code', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({
+      clinic_id: CLINICA_E2E, patient_id: paciente.id, doctor_id: medico.id,
+      tipo: 'MEDICA', reason_for_visit: 'Gripe', diagnosis: 'Resfriado común', treatment_plan: 'Reposo',
+    }),
+  })
+  expect(consulta.verification_code).toEqual(expect.any(String))
+  const respuesta = await page.goto(`/consultations/${consulta.id}/print/plan-trabajo?code=${consulta.verification_code}`)
+  expect(respuesta?.status()).toBe(404)
 })
 
 test('el médico recibe un error al llamar directamente a la ruta de guardado dental', async ({ paciente }) => {
