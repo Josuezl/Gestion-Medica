@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { denticionPorEdad, estadoVacio, piezasDe, realizadosNuevos, trabajosPendientes, validarEstado, type EstadoOdontograma, type Marca } from '@/utils/odontograma'
+import { denticionPorEdad, esHallazgoPiezaNuevo, estadoVacio, piezasDe, realizadosNuevos, trabajosPendientes, validarEstado, type EstadoOdontograma, type Marca } from '@/utils/odontograma'
 
 describe('denticionPorEdad', () => {
   it.each([
@@ -36,6 +36,17 @@ describe('piezasDe', () => {
   })
 })
 
+describe('esHallazgoPiezaNuevo', () => {
+  it.each(['CARIES', 'OBTURACION'] as const)('destaca %s hasta el 3 de enero de 2027 inclusive', (hallazgo) => {
+    expect(esHallazgoPiezaNuevo(hallazgo, '2027-01-03')).toBe(true)
+    expect(esHallazgoPiezaNuevo(hallazgo, '2027-01-04')).toBe(false)
+  })
+
+  it('omite los hallazgos de pieza existentes', () => {
+    expect(esHallazgoPiezaNuevo('CORONA', '2027-01-03')).toBe(false)
+  })
+})
+
 describe('validarEstado', () => {
   const caries = { hallazgo: 'CARIES', estado: 'PENDIENTE' }
   const puente = { hallazgo: 'PUENTE', estado: 'REALIZADO' }
@@ -45,6 +56,11 @@ describe('validarEstado', () => {
   it('acepta el estado vacío', () => {
     expect(estadoVacio()).toEqual(vacio)
     expect(validarEstado(estadoVacio())).toEqual({ ok: true, estado: vacio })
+  })
+
+  it.each(['CARIES', 'OBTURACION'])('acepta %s pendiente en la pieza temporal 52', (hallazgo) => {
+    const estado = { ...vacio, piezas: { '52': { pieza: { hallazgo, estado: 'PENDIENTE' } } } }
+    expect(validarEstado(estado)).toEqual({ ok: true, estado })
   })
 
   it('devuelve un estado nuevo con solo las claves conocidas y piezas con contenido', () => {
@@ -78,7 +94,6 @@ describe('validarEstado', () => {
     ['hallazgo inventado', { ...vacio, piezas: { '36': { caras: { O: { ...caries, hallazgo: 'INVENTADO' } } } } }],
     ['estado desconocido', { ...vacio, regiones: { S1: { ...puente, estado: 'HECHO' } } }],
     ['caries en una región', { ...vacio, regiones: { S1: caries } }],
-    ['caries en una pieza entera', { ...vacio, piezas: { '36': { pieza: caries } } }],
     ['puente en una cara', { ...vacio, piezas: { '36': { caras: { O: puente } } } }],
     ['versión desconocida', { ...vacio, version: 2 }],
     ['región S7', { ...vacio, regiones: { S7: puente } }],

@@ -133,6 +133,7 @@ test('la consulta dental queda en el expediente, el historial médico y el repor
 
     await comoOdontologo.getByRole('button', { name: CARA_OCLUSAL, exact: true }).click()
     const editor = comoOdontologo.getByRole('dialog', { name: CARA_OCLUSAL })
+    await expect(editor.getByText('Nuevo', { exact: true })).toHaveCount(0)
     await editor.getByRole('radio', { name: 'Caries', exact: true }).click()
     await editor.getByLabel('Estado').selectOption('PENDIENTE')
     await editor.getByRole('button', { name: 'Aplicar' }).click()
@@ -214,6 +215,47 @@ test('la consulta dental queda en el expediente, el historial médico y el repor
     await expect(paciente.medico.getByText('Paciente Odontología E2E', { exact: true })).toBeVisible()
     await expect(paciente.medico.getByText(DIAGNOSTICO_DENTAL, { exact: true })).toHaveCount(0)
   })
+})
+
+test('el odontólogo guarda una caries y una obturación de pieza completa', async ({ comoOdontologo: page, paciente }, info) => {
+  await page.goto(`/dashboard/odontologia/consulta/nueva?patientId=${paciente.id}`)
+  await page.locator('[name=reason_for_visit]').fill('Control dental')
+  await page.locator('[name=diagnosis]').fill('Caries en la pieza 46')
+  await page.locator('[name=treatment_plan]').fill('Restauración')
+
+  // En Honduras aún es 3 de enero, aunque en UTC ya sea 4 de enero.
+  await page.clock.setFixedTime(new Date('2027-01-04T05:59:59Z'))
+  const pieza46 = page.getByRole('button', { name: 'Pieza 46', exact: true })
+  const editor46 = page.getByRole('dialog', { name: 'Pieza 46', exact: true })
+  await pieza46.click()
+  const caries = editor46.getByRole('radio', { name: 'Caries', exact: true })
+  const obturacion = editor46.getByRole('radio', { name: 'Obturación', exact: true })
+  await expect(caries.getByText('Nuevo', { exact: true })).toBeVisible()
+  await expect(obturacion.getByText('Nuevo', { exact: true })).toBeVisible()
+  await caries.click()
+  await editor46.getByLabel('Estado').selectOption('PENDIENTE')
+  await editor46.screenshot({ path: info.outputPath('menu-caries-obturacion.png') })
+  await editor46.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(pieza46).toHaveAccessibleDescription('Caries · Pendiente')
+
+  await page.clock.setFixedTime(new Date('2027-01-04T06:00:00Z'))
+  await page.getByRole('button', { name: 'Pieza 47', exact: true }).click()
+  const editor47 = page.getByRole('dialog', { name: 'Pieza 47', exact: true })
+  await expect(editor47.getByText('Nuevo', { exact: true })).toHaveCount(0)
+  await editor47.getByRole('radio', { name: 'Obturación', exact: true }).click()
+  await editor47.getByLabel('Estado').selectOption('REALIZADO')
+  await editor47.getByRole('button', { name: 'Aplicar' }).click()
+  await page.clock.setFixedTime(new Date())
+
+  const consultaId = await finalizarConsultaDental(page)
+  await page.goto(`/consultations/${consultaId}/print/plan-trabajo`)
+  const pendientes = page.getByRole('region', { name: 'Plan de trabajo' })
+  const realizados = page.getByRole('region', { name: 'Realizado en esta consulta' })
+  for (const [seccion, fdi, hallazgo] of [[pendientes, '46', 'Caries'], [realizados, '47', 'Obturación']] as const) {
+    const fila = seccion.getByRole('row').filter({ has: page.getByRole('cell', { name: fdi, exact: true }) })
+    await expect(fila.getByRole('cell').nth(1)).toHaveText('—')
+    await expect(fila.getByRole('cell', { name: hallazgo, exact: true })).toBeVisible()
+  }
 })
 
 test('el reporte odontológico no se abre para una consulta médica', async ({ paciente, page }) => {
