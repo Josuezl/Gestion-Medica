@@ -32,6 +32,7 @@ import type {
   StudyRow,
   LabOrderRow,
   LabTestItem,
+  ShareableDoc,
 } from '@/utils/clinicalTypes'
 
 /** Agrupa los exámenes [{category,name}] de una orden por categoría conservando el orden. */
@@ -70,7 +71,7 @@ export default function PatientHistoryTabs({
   const [activeTab, setActiveTab] = useState<'consultations' | 'history' | 'prescriptions' | 'laborders' | 'studies' | 'pediatrics'>('consultations')
   const [expandedPrescription, setExpandedPrescription] = useState<string | null>(null)
   const [expandedLabOrder, setExpandedLabOrder] = useState<string | null>(null)
-  const [whatsappModalPresc, setWhatsappModalPresc] = useState<PrescriptionRow | null>(null)
+  const [whatsappShare, setWhatsappShare] = useState<{ doc: ShareableDoc; docType: 'prescription' | 'dental' } | null>(null)
   const [expandedConsultations, setExpandedConsultations] = useState<Record<string, boolean>>({})
   const toggleConsultation = (id: string) => {
     setExpandedConsultations(prev => ({
@@ -81,7 +82,7 @@ export default function PatientHistoryTabs({
 
   const handleWhatsAppPrescriptionShare = (e: React.MouseEvent<HTMLAnchorElement>, presc: PrescriptionRow) => {
     e.preventDefault()
-    setWhatsappModalPresc(presc)
+    setWhatsappShare({ doc: presc, docType: 'prescription' })
   }
 
   return (
@@ -297,7 +298,12 @@ export default function PatientHistoryTabs({
                                 </div>
                               </div>
 
-                              {etiqueta && <DetalleConsultaDental consulta={consult} />}
+                              {etiqueta && (
+                                <DetalleConsultaDental
+                                  consulta={consult}
+                                  onWhatsApp={consult.verification_code ? () => setWhatsappShare({ doc: consult, docType: 'dental' }) : undefined}
+                                />
+                              )}
 
                               {/* Medicamentos recetados */}
                               {consult.prescriptions && consult.prescriptions.length > 0 && (
@@ -630,10 +636,11 @@ export default function PatientHistoryTabs({
       </div>
 
       <WhatsAppShareModal
-        presc={whatsappModalPresc}
+        presc={whatsappShare?.doc ?? null}
+        docType={whatsappShare?.docType}
         patient={patient}
         appUrl={appUrl}
-        onClose={() => setWhatsappModalPresc(null)}
+        onClose={() => setWhatsappShare(null)}
       />
     </div>
   )

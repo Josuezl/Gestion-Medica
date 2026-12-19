@@ -45,6 +45,17 @@ const test = base.extend<{ paciente: { id: string; medico: Page }; medicoSinLice
   },
 })
 
+async function finalizarConsultaDental(page: Page) {
+  const [respuesta] = await Promise.all([
+    page.waitForResponse((r) => new URL(r.url()).pathname === RUTA_GUARDADO && r.request().method() === 'POST'),
+    page.getByRole('button', { name: 'Finalizar consulta dental' }).click(),
+  ])
+  expect(respuesta.ok()).toBe(true)
+  const guardado = await respuesta.json()
+  expect(guardado).toMatchObject({ success: true, consultationId: expect.any(String) })
+  return guardado.consultationId as string
+}
+
 async function afirmarGuardadoDentalRechazado(page: Page, pacienteId: string) {
   await page.goto('/dashboard/profile')
   await expect(page).toHaveURL('/dashboard/profile')
@@ -112,7 +123,7 @@ test('el expediente muestra el odontograma vacío en solo lectura y permite inic
   await expect(nueva).toHaveAttribute('href', `/dashboard/odontologia/consulta/nueva?patientId=${paciente.id}`)
 })
 
-test('la consulta dental queda en el expediente, el historial médico y el reporte para el paciente', async ({ comoOdontologo, paciente }) => {
+test('la consulta dental queda en el expediente, el historial médico y el reporte para el paciente', async ({ comoOdontologo, paciente, browser, baseURL }) => {
   const expediente = `/dashboard/patients/${paciente.id}`
   const consultaId = await test.step('El odontólogo guarda una caries oclusal pendiente en la pieza 36', async () => {
     await comoOdontologo.goto(`/dashboard/odontologia/consulta/nueva?patientId=${paciente.id}`)
@@ -131,14 +142,8 @@ test('la consulta dental queda en el expediente, el historial médico y el repor
     await pieza.getByRole('radio', { name: 'Corona', exact: true }).click()
     await pieza.getByLabel('Estado').selectOption('REALIZADO')
     await pieza.getByRole('button', { name: 'Aplicar' }).click()
-    const [respuesta] = await Promise.all([
-      comoOdontologo.waitForResponse((r) => new URL(r.url()).pathname === RUTA_GUARDADO && r.request().method() === 'POST'),
-      comoOdontologo.getByRole('button', { name: 'Finalizar consulta dental' }).click(),
-    ])
-    expect(respuesta.ok()).toBe(true)
-    const guardado = await respuesta.json()
-    expect(guardado).toMatchObject({ success: true, consultationId: expect.any(String) })
-    const impresion = `/consultations/${guardado.consultationId}/print`
+    const id = await finalizarConsultaDental(comoOdontologo)
+    const impresion = `/consultations/${id}/print`
     const reporte = comoOdontologo.getByRole('link', { name: 'Imprimir reporte para el paciente', exact: true })
     await expect(reporte).toHaveAttribute('href', `${impresion}/plan-trabajo`)
     await expect(reporte).toHaveAttribute('target', '_blank')
@@ -146,7 +151,7 @@ test('la consulta dental queda en el expediente, el historial médico y el repor
     await comoOdontologo.getByRole('link', { name: 'Ir al expediente', exact: true }).click()
     await expect(comoOdontologo).toHaveURL(expediente)
     await expect(comoOdontologo.locator('.consulta-tarjeta').getByText('Odontología', { exact: true })).toBeVisible()
-    return guardado.consultationId as string
+    return id
   })
 
   await test.step('El médico ve la consulta en el historial y el odontograma en solo lectura', async () => {
@@ -180,9 +185,125 @@ test('la consulta dental queda en el expediente, el historial médico y el repor
     await expect(paciente.medico.getByRole('img', { name: 'Código QR de verificación del documento' })).toBeVisible()
     const [{ verification_code }] = await rest(`consultations?select=verification_code&id=eq.${consultaId}`)
     await expect(paciente.medico.locator('.qr-code')).toHaveText(verification_code)
+
+    const contextoPaciente = await browser.newContext({ baseURL })
+    try {
+      const reporte = await contextoPaciente.newPage()
+      const ruta = `/consultations/${consultaId}/print/plan-trabajo`
+      const titulo = reporte.getByRole('heading', { name: 'Consulta y plan de tratamiento', exact: true })
+      const campoCodigo = reporte.getByPlaceholder('XXX-XXXXXX')
+      const errorCodigo = reporte.getByText('Código incorrecto. Verifique el código e intente de nuevo.')
+
+      await reporte.goto(`${ruta}?code=${verification_code}`)
+      await expect(titulo).toBeVisible()
+
+      await reporte.goto(ruta)
+      await expect(titulo).toHaveCount(0)
+      await expect(campoCodigo).toBeVisible()
+      await expect(errorCodigo).toHaveCount(0)
+
+      await reporte.goto(`${ruta}?code=XXXXXX`)
+      await expect(titulo).toHaveCount(0)
+      await expect(campoCodigo).toBeVisible()
+      await expect(errorCodigo).toBeVisible()
+    } finally {
+      await contextoPaciente.close()
+    }
+
     await paciente.medico.goto(`/verificar/${verification_code}?doc=dental`)
     await expect(paciente.medico.getByText('Paciente Odontología E2E', { exact: true })).toBeVisible()
     await expect(paciente.medico.getByText(DIAGNOSTICO_DENTAL, { exact: true })).toHaveCount(0)
+  })
+})
+
+test('el reporte odontológico no se abre para una consulta médica', async ({ paciente, page }) => {
+  const [medico] = await rest(`user_profiles?select=id&clinic_id=eq.${CLINICA_E2E}&role=eq.DOCTOR&is_dentist=eq.false&limit=1`)
+  const [consulta] = await rest('consultations?select=id,verification_code', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({
+      clinic_id: CLINICA_E2E, patient_id: paciente.id, doctor_id: medico.id,
+      tipo: 'MEDICA', reason_for_visit: 'Gripe', diagnosis: 'Resfriado común', treatment_plan: 'Reposo',
+    }),
+  })
+  expect(consulta.verification_code).toEqual(expect.any(String))
+  const respuesta = await page.goto(`/consultations/${consulta.id}/print/plan-trabajo?code=${consulta.verification_code}`)
+  expect(respuesta?.status()).toBe(404)
+})
+
+test('el odontólogo envía el reporte odontológico por WhatsApp', async ({ comoOdontologo: page, paciente }) => {
+  type VentanaWhatsApp = Window & { __whatsapp?: string }
+  await page.addInitScript(() => {
+    window.open = (url) => {
+      (window as VentanaWhatsApp).__whatsapp = String(url)
+      return null
+    }
+  })
+  await rest(`patients?id=eq.${paciente.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ phone: '+504 9999-0000' }),
+  })
+
+  const expediente = `/dashboard/patients/${paciente.id}`
+  await page.goto(`/dashboard/odontologia/consulta/nueva?patientId=${paciente.id}`)
+  await page.locator('[name=reason_for_visit]').fill('Control dental')
+  await page.locator('[name=diagnosis]').fill(DIAGNOSTICO_DENTAL)
+  await page.locator('[name=treatment_plan]').fill('Restauración')
+  const consultaId = await finalizarConsultaDental(page)
+  const [{ verification_code }] = await rest(`consultations?select=verification_code&id=eq.${consultaId}`)
+  expect(verification_code).toEqual(expect.any(String))
+  await page.getByRole('link', { name: 'Ir al expediente', exact: true }).click()
+  await expect(page).toHaveURL(expediente)
+
+  const enviar = page.getByRole('button', { name: 'Enviar por WhatsApp', exact: true })
+  const imprimir = page.getByRole('link', { name: 'Imprimir reporte para el paciente', exact: true })
+  const abrirOdontograma = () => page.getByRole('button', { name: 'Odontograma', exact: true }).click()
+  const abrirDetalle = () => page.locator('.consulta-tarjeta').getByText('Odontología', { exact: true }).click()
+
+  async function afirmarEnvio() {
+    await page.evaluate(() => { delete (window as VentanaWhatsApp).__whatsapp })
+    await expect(enviar).toBeVisible()
+    await enviar.click()
+    const dialogo = page.getByRole('dialog', { name: 'Enviar por WhatsApp' })
+    await dialogo.getByRole('button', { name: 'Enviar enlace de reporte odontológico' }).click()
+    const destino = await page.evaluate(() => (window as VentanaWhatsApp).__whatsapp ?? '')
+    expect(destino).toMatch(/^https:\/\/api\.whatsapp\.com\/send\?phone=50499990000&text=/)
+    const mensaje = new URL(destino).searchParams.get('text')
+    expect(mensaje).toContain('te ha compartido su reporte odontológico:')
+    expect(mensaje).toContain(`/consultations/${consultaId}/print/plan-trabajo?code=${verification_code}`)
+  }
+
+  await test.step('Comparte desde el odontograma del expediente', async () => {
+    await abrirOdontograma()
+    await afirmarEnvio()
+  })
+
+  await test.step('Comparte desde el detalle de la consulta en el expediente', async () => {
+    await page.getByRole('button', { name: 'Consultas (Evolución)' }).click()
+    await abrirDetalle()
+    await afirmarEnvio()
+  })
+
+  await test.step('Comparte desde el expediente de la consulta médica', async () => {
+    await page.goto(`/dashboard/consultations/new?patientId=${paciente.id}`)
+    await page.getByRole('button', { name: 'Continuar con la consulta', exact: true }).first().click()
+    await page.getByRole('heading', { name: 'Expediente Médico de Paciente', exact: true })
+      .locator('..').getByText('Odontología', { exact: true }).click()
+    await afirmarEnvio()
+  })
+
+  await test.step('Oculta el envío cuando la consulta carece de código', async () => {
+    await rest(`consultations?id=eq.${consultaId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ verification_code: null }),
+    })
+    await page.goto(expediente)
+    await abrirDetalle()
+    await expect(imprimir).toBeVisible()
+    await expect(enviar).toHaveCount(0)
+    await abrirOdontograma()
+    await expect(imprimir).toBeVisible()
+    await expect(enviar).toHaveCount(0)
   })
 })
 

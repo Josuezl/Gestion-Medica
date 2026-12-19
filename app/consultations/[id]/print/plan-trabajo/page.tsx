@@ -1,12 +1,12 @@
 import { notFound } from 'next/navigation'
+import { createClient } from '@supabase/supabase-js'
+import DocumentCodeGate from '@/app/components/DocumentCodeGate'
 import Odontograma from '@/app/dashboard/odontologia/components/Odontograma'
-import type { ClinicRow, DoctorProfileRow, PatientRow } from '@/utils/clinicalTypes'
 import { calculateAge } from '@/utils/age'
 import { formatDateTimeHN } from '@/utils/datetime'
 import { doctorShortName } from '@/utils/doctorName'
 import { COLOR_ESTADO, etiquetaRegion, realizadosNuevos, trabajosPendientes, type Denticion, type TrabajoOdontologico } from '@/utils/odontograma'
-import { getSessionProfile } from '@/utils/session'
-import { createClient } from '@/utils/supabase/server'
+import { loadPublicDocument } from '@/utils/publicDocument'
 import PrintControlBar from '../PrintControlBar'
 import PrintHeader from '../PrintHeader'
 import PrintSignature from '../PrintSignature'
@@ -17,6 +17,8 @@ import { cargarEstadoAnterior, cargarOdontograma } from '../cargarOdontograma'
 import styles from './reporte.module.css'
 
 type ConsultaReporte = {
+  tipo: string | null
+  clinic_id: string
   patient_id: string
   created_at: string
   reason_for_visit: string | null
@@ -25,9 +27,6 @@ type ConsultaReporte = {
   procedures_done: string | null
   treatment_plan: string | null
   verification_code: string | null
-  paciente: Pick<PatientRow, 'first_name' | 'last_name' | 'birth_date' | 'dob_status' | 'gender' | 'id_card'> | null
-  doctor: DoctorProfileRow | null
-  clinica: ClinicRow | null
 }
 
 function TablaTrabajos({ realizados, trabajos, denticion }: {
@@ -78,30 +77,36 @@ function TablaTrabajos({ realizados, trabajos, denticion }: {
   )
 }
 
-export default async function ReporteOdontologicoPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ReporteOdontologicoPage({ params, searchParams }: {
+  params: Promise<{ id: string }>
+  searchParams?: Promise<{ code?: string | string[] }>
+}) {
   const { id } = await params
-  const clinicId = (await getSessionProfile())?.profile?.clinic_id
-  if (!clinicId) notFound()
+  const { code: rawCode } = (await searchParams) ?? {}
+  const code = Array.isArray(rawCode) ? rawCode[0] : rawCode
+  const access = await loadPublicDocument<ConsultaReporte>('consultations', id, code)
+  if (access.status === 'notfound') notFound()
+  if (access.status === 'gate') {
+    return (
+      <DocumentCodeGate
+        basePath={`/consultations/${id}/print/plan-trabajo`}
+        hasError={!!access.hasError}
+        docLabel="Reporte odontológico"
+      />
+    )
+  }
 
-  const supabase = await createClient()
-  const { data: consulta } = await supabase.from('consultations').select(`
-    patient_id, created_at, reason_for_visit, intraoral_exam, diagnosis, procedures_done, treatment_plan, verification_code,
-    paciente:patients(first_name, last_name, birth_date, dob_status, gender, id_card),
-    doctor:user_profiles!consultations_doctor_id_fkey(first_name, last_name, gender, specialty, signature_url, practice_name, practice_phone, practice_address, practice_logo_url),
-    clinica:clinics(name, phone, address, logo_url)
-  `).eq('id', id).eq('clinic_id', clinicId).eq('tipo', 'DENTAL').maybeSingle()
-    .overrideTypes<ConsultaReporte | null, { merge: false }>()
+  const { doc: consulta, patient: paciente, doctor, clinic: clinica } = access
+  if (consulta?.tipo !== 'DENTAL' || !paciente || !doctor || !clinica) notFound()
 
-  if (!consulta?.paciente || !consulta.doctor || !consulta.clinica) notFound()
-
-  const { paciente, doctor, clinica } = consulta
+  const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
   const docName = doctorShortName(doctor.first_name, doctor.last_name, doctor.gender)
   const docSpecialty = doctor.specialty || 'Odontología'
   const [odontograma, qrDataUrl] = await Promise.all([
-    cargarOdontograma(supabase, id, clinicId),
+    cargarOdontograma(supabase, id, consulta.clinic_id),
     consulta.verification_code ? generarQrVerificacion(consulta.verification_code, 'dental') : null,
   ])
-  const anterior = odontograma ? await cargarEstadoAnterior(supabase, clinicId, consulta.patient_id, odontograma) : null
+  const anterior = odontograma ? await cargarEstadoAnterior(supabase, consulta.clinic_id, consulta.patient_id, odontograma) : null
   const realizados = odontograma ? realizadosNuevos(odontograma.estado, anterior) : []
   const pendientes = odontograma ? trabajosPendientes(odontograma.estado) : []
   const denticion = odontograma?.denticion ?? 'PERMANENTE'
