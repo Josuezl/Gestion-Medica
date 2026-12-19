@@ -57,7 +57,7 @@ import {
 import nextDynamic from 'next/dynamic'
 // recharts pesa ~100 KB gz y la curva de crecimiento es secundaria: se difiere (P2-5)
 const PediatricGrowthChart = nextDynamic(() => import('../../components/PediatricGrowthChart'), { ssr: false, loading: () => <p style={{ color: 'var(--text-muted)', padding: '1rem' }}>Cargando gráfica…</p> })
-import WhatsAppShareModal from '../../components/WhatsAppShareModal'
+import WhatsAppShareModal, { type WhatsAppDocType } from '../../components/WhatsAppShareModal'
 import PreclinicalVitalsModal from '../../components/PreclinicalVitalsModal'
 import { bpReadings, bpShortLabel } from '@/utils/bloodPressure'
 import { vitalsHistory } from '@/utils/historialSignos'
@@ -135,10 +135,12 @@ export default function PatientDetailsClient({
   const lastConsult: ConsultationRow | null = consultations && consultations.length > 0 ? consultations[0] : null
   const alergiasEstado = estadoEfectivo(patient.allergies_status, patient.allergies)
   const [activeTab, setActiveTab] = useState<'history' | 'consultations' | 'prescriptions' | 'laborders' | 'studyrequests' | 'incapacidades' | 'referencias' | 'studies' | 'pediatrics' | 'odontograma'>(initialTab ?? (canClinical ? 'consultations' : 'prescriptions'))
+  const [odontogramaId, setOdontogramaId] = useState<string>()
+  const odontogramaSeleccionado = odontogramas?.find(({ id }) => id === odontogramaId) ?? odontogramas?.[0]
+  const consultaOdontograma = consultations.find(({ id, tipo }) => id === odontogramaSeleccionado?.consultaId && tipo === 'DENTAL')
   const [expandedLabOrder, setExpandedLabOrder] = useState<string | null>(null)
   const [expandedStudyRequest, setExpandedStudyRequest] = useState<string | null>(null)
-  // Modal de WhatsApp unificado: comparte receta / orden de lab / incapacidad según `docType`.
-  const [whatsappShare, setWhatsappShare] = useState<{ doc: ShareableDoc; docType: 'prescription' | 'laborder' | 'incapacidad' | 'referral' | 'studyrequest' } | null>(null)
+  const [whatsappShare, setWhatsappShare] = useState<{ doc: ShareableDoc; docType: WhatsAppDocType } | null>(null)
   const [showVitalsModal, setShowVitalsModal] = useState(false)
   // Modal para emitir/corregir la incapacidad de la última consulta (sin editar lo clínico).
   const [showLeaveModal, setShowLeaveModal] = useState(false)
@@ -168,6 +170,9 @@ export default function PatientDetailsClient({
   }
   const handleWhatsAppStudyShare = (order: StudyRequestRow) => {
     setWhatsappShare({ doc: order, docType: 'studyrequest' })
+  }
+  const handleWhatsAppDentalShare = (consulta: ConsultaConTipo) => {
+    setWhatsappShare({ doc: consulta, docType: 'dental' })
   }
   const [expandedPrescription, setExpandedPrescription] = useState<string | null>(null)
   const [isEditing, setIsEditing] = useState(initialEdit)
@@ -1103,7 +1108,10 @@ export default function PatientDetailsClient({
           {odontologiaHabilitada && (
             <button
               style={activeTab === 'odontograma' ? styles.tabActive : styles.tab}
-              onClick={() => setActiveTab('odontograma')}
+              onClick={() => {
+                if (activeTab !== 'odontograma') setOdontogramaId(undefined)
+                setActiveTab('odontograma')
+              }}
             >
               <IconoMuela size={18} />
               <span>Odontograma</span>
@@ -1181,6 +1189,9 @@ export default function PatientDetailsClient({
               birthDate={patient.birth_date ?? null}
               historial={odontogramas}
               isDentist={isDentist}
+              seleccionado={odontogramaSeleccionado}
+              onSeleccionar={setOdontogramaId}
+              onWhatsApp={consultaOdontograma?.verification_code ? () => handleWhatsAppDentalShare(consultaOdontograma) : undefined}
             />
           )}
 
@@ -1342,7 +1353,12 @@ export default function PatientDetailsClient({
                                 </div>
                               </div>
 
-                              {etiqueta && <DetalleConsultaDental consulta={consult} />}
+                              {etiqueta && (
+                                <DetalleConsultaDental
+                                  consulta={consult}
+                                  onWhatsApp={consult.verification_code ? () => handleWhatsAppDentalShare(consult) : undefined}
+                                />
+                              )}
                               {etiqueta && bpReadings(consult).length === 0 && vitalsHistory([consult]).length === 0 ? (
                                 <section className="vs-detalle" aria-label="Signos vitales de la consulta">
                                   <h4 className="vs-detalle-titulo">Signos vitales</h4>

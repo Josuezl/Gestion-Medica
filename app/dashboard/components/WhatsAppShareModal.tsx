@@ -5,19 +5,20 @@ import { X, Lock, Zap, Send } from 'lucide-react'
 import { doctorShortName } from '@/utils/doctorName'
 import type { ShareableDoc, PatientRow } from '@/utils/clinicalTypes'
 
+export type WhatsAppDocType = 'prescription' | 'laborder' | 'incapacidad' | 'referral' | 'studyrequest' | 'dental'
+
 /**
  * Modal para compartir un documento por WhatsApp.
  * - `prescription`: dos opciones (enlace seguro con código vs enlace directo) a /prescriptions/view/{id}.
- * - `laborder` / `incapacidad`: una sola opción que comparte el enlace público verificable
- *   `/verificar/{código}` (mismo destino que el QR impreso).
- * Componente presentacional compartido por PatientHistoryTabs y PatientDetailsClient (dedup B1).
+ * - Los demás documentos, incluido el reporte odontológico, ofrecen un enlace público con el código incluido.
+ * Componente compartido por PatientHistoryTabs y PatientDetailsClient.
  */
 export default function WhatsAppShareModal({ presc, patient, appUrl, onClose, docType = 'prescription' }: {
   presc: ShareableDoc | null
   patient: Pick<PatientRow, 'first_name' | 'phone'>
   appUrl: string
   onClose: () => void
-  docType?: 'prescription' | 'laborder' | 'incapacidad' | 'referral' | 'studyrequest'
+  docType?: WhatsAppDocType
 }) {
   if (!presc) return null
 
@@ -29,29 +30,39 @@ export default function WhatsAppShareModal({ presc, patient, appUrl, onClose, do
     onClose()
   }
 
-  // Enlace al DOCUMENTO con membrete (el paciente lo ve y toca "Descargar / Imprimir"). Por tipo.
-  const docLink = docType === 'laborder'
-    ? `${appUrl}/lab-orders/${presc.id}/print?code=${presc.verification_code}`
-    : docType === 'incapacidad'
-      ? `${appUrl}/consultations/${presc.id}/print?code=${presc.verification_code}`
-      : docType === 'referral'
-        ? `${appUrl}/consultations/${presc.id}/print?code=${presc.verification_code}&doc=referral`
-        : docType === 'studyrequest'
-          ? `${appUrl}/study-requests/${presc.id}/print?code=${presc.verification_code}`
-          : `${appUrl}/verificar/${presc.verification_code}`
-
-  // Texto descriptivo del documento según el tipo.
-  const docNoun = docType === 'laborder'
-    ? 'la siguiente orden de laboratorio'
-    : docType === 'incapacidad'
-      ? 'su incapacidad médica'
-      : docType === 'referral'
-        ? 'su referencia médica'
-        : docType === 'studyrequest'
-          ? 'la siguiente solicitud de estudios'
-          : 'la siguiente receta médica'
-
-  const docLabel = docType === 'laborder' ? 'orden de laboratorio' : docType === 'referral' ? 'referencia médica' : docType === 'studyrequest' ? 'solicitud de estudios' : 'incapacidad médica'
+  const { id, verification_code: code } = presc
+  const { docLink, docNoun, docLabel } = {
+    prescription: {
+      docLink: `${appUrl}/prescriptions/view/${id}?code=${code}`,
+      docNoun: 'la siguiente receta médica',
+      docLabel: 'receta médica',
+    },
+    laborder: {
+      docLink: `${appUrl}/lab-orders/${id}/print?code=${code}`,
+      docNoun: 'la siguiente orden de laboratorio',
+      docLabel: 'orden de laboratorio',
+    },
+    incapacidad: {
+      docLink: `${appUrl}/consultations/${id}/print?code=${code}`,
+      docNoun: 'su incapacidad médica',
+      docLabel: 'incapacidad médica',
+    },
+    referral: {
+      docLink: `${appUrl}/consultations/${id}/print?code=${code}&doc=referral`,
+      docNoun: 'su referencia médica',
+      docLabel: 'referencia médica',
+    },
+    studyrequest: {
+      docLink: `${appUrl}/study-requests/${id}/print?code=${code}`,
+      docNoun: 'la siguiente solicitud de estudios',
+      docLabel: 'solicitud de estudios',
+    },
+    dental: {
+      docLink: `${appUrl}/consultations/${id}/print/plan-trabajo?code=${code}`,
+      docNoun: 'su reporte odontológico',
+      docLabel: 'reporte odontológico',
+    },
+  }[docType]
   const intro = docType === 'prescription'
     ? 'Seleccione el nivel de seguridad para compartir la receta médica con el paciente:'
     : `Se compartirá con el paciente un enlace al documento verificado (${docLabel}).`
@@ -72,7 +83,7 @@ export default function WhatsAppShareModal({ presc, patient, appUrl, onClose, do
       padding: '1rem',
       boxSizing: 'border-box'
     }}>
-      <div style={{
+      <div role="dialog" aria-modal="true" aria-label="Enviar por WhatsApp" style={{
         backgroundColor: '#ffffff',
         borderRadius: '16px',
         width: '100%',
@@ -131,7 +142,7 @@ export default function WhatsAppShareModal({ presc, patient, appUrl, onClose, do
               {/* Opción 2: Enlace Directo */}
               <button
                 onClick={() => {
-                  const text = `Hola ${patient.first_name}, el ${docName} te ha compartido ${docNoun}:\n${appUrl}/prescriptions/view/${presc.id}?code=${presc.verification_code}`
+                  const text = `Hola ${patient.first_name}, el ${docName} te ha compartido ${docNoun}:\n${docLink}`
                   openWhatsApp(text)
                 }}
                 style={{
@@ -152,7 +163,6 @@ export default function WhatsAppShareModal({ presc, patient, appUrl, onClose, do
               </button>
             </>
           ) : (
-            /* Lab / Incapacidad: una sola opción → enlace público verificable */
             <button
               onClick={() => {
                 const text = `Hola ${patient.first_name}, el ${docName} te ha compartido ${docNoun}:\n${docLink}`

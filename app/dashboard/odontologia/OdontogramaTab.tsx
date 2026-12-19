@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
 import Link from 'next/link'
 import { formatDateTimeHN } from '@/utils/datetime'
 import { denticionPorEdad, estadoVacio, type Cara, type Denticion, type EstadoOdontograma, type Marca, type Region } from '@/utils/odontograma'
 import { rutaNuevaConsulta } from '@/utils/rutaConsulta'
+import { BotonWhatsAppReporteDental } from './components/DetalleConsultaDental'
 import Odontograma, { descripcion, ubicacion } from './components/Odontograma'
 import { IconoHallazgo } from './components/iconos'
 
@@ -37,14 +37,15 @@ function listaDeMarcas(estado: EstadoOdontograma, denticion: Denticion) {
   return marcas
 }
 
-export default function OdontogramaTab({ patientId, birthDate, historial, isDentist }: {
+export default function OdontogramaTab({ patientId, birthDate, historial, isDentist, seleccionado, onSeleccionar, onWhatsApp }: {
   patientId: string
   birthDate: string | null
   historial: OdontogramaGuardado[] | null
   isDentist: boolean
+  seleccionado?: OdontogramaGuardado
+  onSeleccionar: (id: string) => void
+  onWhatsApp?: (consultaId: string) => void
 }) {
-  const [seleccionId, setSeleccionId] = useState<string>()
-  const seleccionado = historial?.find(({ id }) => id === seleccionId) ?? historial?.[0]
   const sinHistorial = historial?.length === 0
   const marcas = seleccionado?.estado ? listaDeMarcas(seleccionado.estado, seleccionado.denticion) : []
 
@@ -55,7 +56,7 @@ export default function OdontogramaTab({ patientId, birthDate, historial, isDent
         {seleccionado && (
           <label>
             <span className="form-label">Fecha del odontograma</span>
-            <select className="form-input" value={seleccionado.id} onChange={(event) => setSeleccionId(event.target.value)}>
+            <select className="form-input" value={seleccionado.id} onChange={(event) => onSeleccionar(event.target.value)}>
               {historial?.map(({ id, fecha }, indice) => (
                 <option key={id} value={id}>
                   {formatDateTimeHN(fecha)}{indice === 0 ? ' (Actual)' : ''}
@@ -69,6 +70,9 @@ export default function OdontogramaTab({ patientId, birthDate, historial, isDent
             <a className="btn btn-primary" href={`/consultations/${seleccionado.consultaId}/print/plan-trabajo`} target="_blank" rel="noopener noreferrer">
               Imprimir reporte para el paciente
             </a>
+          )}
+          {seleccionado && onWhatsApp && (
+            <BotonWhatsAppReporteDental onClick={() => onWhatsApp(seleccionado.consultaId)} />
           )}
           {isDentist && (
             <Link className="btn btn-primary" href={rutaNuevaConsulta(patientId, null, true)}>Nueva consulta dental</Link>

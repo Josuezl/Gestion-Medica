@@ -1,7 +1,16 @@
 import type { ConsultaConTipo } from '@/utils/tipoConsulta'
 
-export default function DetalleConsultaDental({ consulta }: {
+export function BotonWhatsAppReporteDental({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="btn" style={{ backgroundColor: '#dcf8c6', color: '#128C7E' }} onClick={onClick}>
+      Enviar por WhatsApp
+    </button>
+  )
+}
+
+export default function DetalleConsultaDental({ consulta, onWhatsApp }: {
   consulta: Pick<ConsultaConTipo, 'id' | 'intraoral_exam' | 'procedures_done'>
+  onWhatsApp?: () => void
 }) {
   return (
     <div>
@@ -23,6 +32,7 @@ export default function DetalleConsultaDental({ consulta }: {
         <a href={`/consultations/${consulta.id}/print/plan-trabajo`} target="_blank" rel="noopener noreferrer">
           Imprimir reporte para el paciente
         </a>
+        {onWhatsApp && <BotonWhatsAppReporteDental onClick={onWhatsApp} />}
       </div>
     </div>
   )
