@@ -27,11 +27,19 @@ export const PIEZAS_TEMPORALES: number[] = [
   85, 84, 83, 82, 81, 71, 72, 73, 74, 75,
 ]
 
-type Nivel = 'cara' | 'pieza' | 'region'
+export type Nivel = 'cara' | 'pieza' | 'region'
+
+// Primer día en que deja de mostrarse «Nuevo», según la fecha de Honduras.
+export const HALLAZGOS_PIEZA_NUEVOS_HASTA = '2027-01-04'
+const HALLAZGOS_PIEZA_NUEVOS: readonly Hallazgo[] = ['CARIES', 'OBTURACION']
+
+export function esHallazgoPiezaNuevo(hallazgo: Hallazgo, hoy: string): boolean {
+  return HALLAZGOS_PIEZA_NUEVOS.includes(hallazgo) && hoy < HALLAZGOS_PIEZA_NUEVOS_HASTA
+}
 
 export const HALLAZGOS: { codigo: Hallazgo; etiqueta: string; niveles: Nivel[] }[] = [
-  { codigo: 'CARIES', etiqueta: 'Caries', niveles: ['cara'] },
-  { codigo: 'OBTURACION', etiqueta: 'Obturación', niveles: ['cara'] },
+  { codigo: 'CARIES', etiqueta: 'Caries', niveles: ['cara', 'pieza'] },
+  { codigo: 'OBTURACION', etiqueta: 'Obturación', niveles: ['cara', 'pieza'] },
   { codigo: 'SELLANTE', etiqueta: 'Sellante', niveles: ['cara'] },
   { codigo: 'CORONA', etiqueta: 'Corona', niveles: ['pieza'] },
   { codigo: 'ENDODONCIA', etiqueta: 'Endodoncia', niveles: ['pieza'] },

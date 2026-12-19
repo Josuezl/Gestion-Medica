@@ -126,11 +126,13 @@ export default async function NuevaConsultaDentalPage({ searchParams }: PageProp
   }))
 
   const cita = typeof appointmentId === 'string' ? appointmentId || null : null
+  const { first_name, last_name, gender } = session.profile
 
   return (
     <NuevaConsultaDentalClient
       key={`${patientId}:${cita ?? ''}`}
       paciente={paciente.data}
+      doctor={{ first_name, last_name, gender }}
       appointmentId={cita}
       consultas={historial}
       ultimaReceta={receta.data ?? undefined}

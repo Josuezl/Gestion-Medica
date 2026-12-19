@@ -1,13 +1,23 @@
 // Íconos de odontología en SVG puro (sin 'use client'): los usan el odontograma interactivo, la
 // pestaña del expediente, el historial de trabajos y el reporte impreso (componente de servidor).
-import { COLOR_ESTADO, HALLAZGOS, type EstadoMarca, type Hallazgo } from '@/utils/odontograma'
+import { COLOR_ESTADO, HALLAZGOS, type EstadoMarca, type Hallazgo, type Nivel } from '@/utils/odontograma'
 import { siluetaDe } from './dientes'
 
 type Silueta = ReturnType<typeof siluetaDe>
+const RAYADO_CORONA = Array.from({ length: 11 }, (_, i) => `M${i * 6 - 20} 62 l25 -25`).join(' ')
 
 /** Símbolo de un hallazgo de pieza dibujado sobre la silueta (vista 48 × 64, raíces arriba). */
 export function SimboloPieza({ hallazgo, color, silueta }: { hallazgo: Hallazgo; color: string; silueta: Silueta }) {
   switch (hallazgo) {
+    case 'CARIES':
+      return <path d={silueta.corona} fill={color} stroke={color} strokeWidth="2" />
+    case 'OBTURACION':
+      return (
+        <g fill="none" stroke={color}>
+          <path d={RAYADO_CORONA} strokeWidth="2" style={{ clipPath: `path('${silueta.corona}') view-box` }} />
+          <path d={silueta.corona} strokeWidth="2" />
+        </g>
+      )
     case 'CORONA':
       return <path d={silueta.corona} fill="none" stroke={color} strokeWidth="3" />
     case 'ENDODONCIA':
@@ -36,7 +46,9 @@ const MOLAR = siluetaDe(16)
  * Ícono pequeño de un hallazgo: el mismo símbolo que se dibuja en el diente (sobre un molar) o,
  * para hallazgos de cara, el círculo de 5 caras con la central rellena.
  */
-export function IconoHallazgo({ hallazgo, estado, size = 20 }: { hallazgo: Hallazgo; estado?: EstadoMarca; size?: number }) {
+export function IconoHallazgo({ hallazgo, estado, nivel, size = 20 }: {
+  hallazgo: Hallazgo; estado?: EstadoMarca; nivel?: Nivel; size?: number
+}) {
   const color = estado ? COLOR_ESTADO[estado] : 'currentColor'
   const comun = { 'aria-hidden': true as const, style: { flexShrink: 0, verticalAlign: 'middle' } }
 
@@ -49,7 +61,7 @@ export function IconoHallazgo({ hallazgo, estado, size = 20 }: { hallazgo: Halla
     )
   }
 
-  if (NIVEL_CARA.has(hallazgo)) {
+  if (NIVEL_CARA.has(hallazgo) && nivel !== 'pieza') {
     return (
       <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="var(--text-muted)" strokeWidth="1.4" {...comun}>
         <circle cx="12" cy="12" r="10" />

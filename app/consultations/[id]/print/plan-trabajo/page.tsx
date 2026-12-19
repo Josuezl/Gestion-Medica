@@ -56,13 +56,14 @@ function TablaTrabajos({ realizados, trabajos, denticion }: {
             {trabajos.map((trabajo) => {
               const pieza = 'region' in trabajo ? etiquetaRegion(trabajo.region, denticion) : trabajo.fdi
               const superficie = 'fdi' in trabajo ? trabajo.superficie : undefined
+              const nivel = 'region' in trabajo ? 'region' : superficie ? 'cara' : 'pieza'
               return (
                 <tr key={`${pieza}:${superficie ?? ''}`}>
                   <td>{pieza}</td>
                   <td>{superficie || '—'}</td>
                   <td>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                      <IconoHallazgo hallazgo={trabajo.hallazgo} estado={realizados ? 'REALIZADO' : 'PENDIENTE'} size={16} />
+                      <IconoHallazgo hallazgo={trabajo.hallazgo} estado={realizados ? 'REALIZADO' : 'PENDIENTE'} nivel={nivel} size={16} />
                       {trabajo.etiqueta}
                     </span>
                   </td>

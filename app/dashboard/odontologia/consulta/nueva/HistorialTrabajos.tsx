@@ -21,6 +21,7 @@ function ListaTrabajos({ trabajos, denticion, estado }: { trabajos: TrabajoOdont
   return (
     <ul className={styles.listaTrabajos}>
       {trabajos.map((trabajo) => {
+        const nivel = 'region' in trabajo ? 'region' : trabajo.superficie ? 'cara' : 'pieza'
         const lugar = 'region' in trabajo
           ? etiquetaRegion(trabajo.region, denticion)
           : ['Pieza ' + trabajo.fdi, trabajo.superficie].filter(Boolean).join(' · ')
@@ -28,7 +29,7 @@ function ListaTrabajos({ trabajos, denticion, estado }: { trabajos: TrabajoOdont
           <li key={lugar}>
             <span>{lugar}</span>
             <strong style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-              <IconoHallazgo hallazgo={trabajo.hallazgo} estado={estado} size={18} />
+              <IconoHallazgo hallazgo={trabajo.hallazgo} estado={estado} nivel={nivel} size={18} />
               {trabajo.etiqueta}
             </strong>
             {trabajo.nota && <span className={styles.muted}>{trabajo.nota}</span>}

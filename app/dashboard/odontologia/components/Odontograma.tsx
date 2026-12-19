@@ -2,8 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { Check, NotebookPen, Trash2 } from 'lucide-react'
+import { ymdHN } from '@/utils/datetime'
 import {
-  COLOR_ESTADO, HALLAZGOS, esSuperior, etiquetaRegion, nombreSuperficie, piezasDe,
+  COLOR_ESTADO, HALLAZGOS, esHallazgoPiezaNuevo, esSuperior, etiquetaRegion, nombreSuperficie, piezasDe,
   type Cara, type Denticion, type EstadoMarca, type EstadoOdontograma, type Hallazgo, type Marca, type Region,
 } from '@/utils/odontograma'
 import { siluetaDe } from './dientes'
@@ -153,6 +154,7 @@ function EditorMarca({ objetivo, estado, denticion, alGuardar, alCerrar }: {
   // «Otro» no dice nada por sí solo: se exige describirlo en la nota.
   const faltaNota = hallazgo === 'OTRO' && !nota.trim()
   const opciones = HALLAZGOS.filter(({ niveles }) => niveles.includes(objetivo.nivel))
+  const hoy = objetivo.nivel === 'pieza' ? ymdHN(new Date()) : undefined
 
   useEffect(() => {
     const elemento = dialogo.current
@@ -194,6 +196,7 @@ function EditorMarca({ objetivo, estado, denticion, alGuardar, alCerrar }: {
           style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(8.5rem, 1fr))', gap: '0.4rem' }}>
           {opciones.map(({ codigo, etiqueta }, indice) => {
             const elegido = hallazgo === codigo
+            const nuevo = hoy !== undefined && esHallazgoPiezaNuevo(codigo, hoy)
             // Tabindex itinerante: un solo punto de Tab (la opción elegida, o la primera) y flechas adentro.
             const enfocable = elegido || (!hallazgo && indice === 0)
             return (
@@ -203,11 +206,19 @@ function EditorMarca({ objetivo, estado, denticion, alGuardar, alCerrar }: {
                 style={{
                   display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.4rem 0.55rem', font: 'inherit',
                   fontSize: '0.85rem', textAlign: 'left', cursor: 'pointer', borderRadius: 'var(--radius-sm)',
-                  background: elegido ? 'var(--bg-input)' : 'var(--bg-card)', color: 'var(--text-main)',
-                  border: `${elegido ? 2 : 1}px solid ${elegido ? 'var(--primary)' : 'var(--border-color)'}`,
+                  background: nuevo ? '#fffbeb' : elegido ? 'var(--bg-input)' : 'var(--bg-card)',
+                  color: nuevo ? '#451a03' : 'var(--text-main)',
+                  border: `${elegido ? 2 : 1}px solid ${nuevo ? '#f59e0b' : elegido ? 'var(--primary)' : 'var(--border-color)'}`,
                 }}>
-                <IconoHallazgo hallazgo={codigo} estado={elegido ? estadoMarca : undefined} size={28} />
-                {etiqueta}
+                <IconoHallazgo hallazgo={codigo} estado={elegido ? estadoMarca : undefined} nivel={objetivo.nivel} size={28} />
+                <span style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.2rem 0.35rem' }}>
+                  {etiqueta}
+                  {nuevo && (
+                    <span aria-hidden="true" style={{ background: '#fde68a', borderRadius: '0.25rem', padding: '0.1rem 0.3rem', fontSize: '0.7rem', fontWeight: 700 }}>
+                      Nuevo
+                    </span>
+                  )}
+                </span>
               </button>
             )
           })}
