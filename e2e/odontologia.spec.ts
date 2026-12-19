@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { SEDE_E2E } from './entorno'
 import { test as base, expect } from './fixtures'
 import { CLINICA_E2E, rest } from './rest'
@@ -53,7 +53,35 @@ async function finalizarConsultaDental(page: Page) {
   expect(respuesta.ok()).toBe(true)
   const guardado = await respuesta.json()
   expect(guardado).toMatchObject({ success: true, consultationId: expect.any(String) })
-  return guardado.consultationId as string
+  return guardado as { consultationId: string; verificationCode: string | null }
+}
+
+type VentanaWhatsApp = Window & { __whatsapp?: string }
+
+async function prepararEnvioWhatsApp(page: Page, pacienteId: string) {
+  await page.addInitScript(() => {
+    window.open = (url) => {
+      (window as VentanaWhatsApp).__whatsapp = String(url)
+      return null
+    }
+  })
+  await rest(`patients?id=eq.${pacienteId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ phone: '+504 9999-0000' }),
+  })
+}
+
+async function afirmarEnvioWhatsApp(page: Page, enviar: Locator, enlace: string) {
+  await page.evaluate(() => { delete (window as VentanaWhatsApp).__whatsapp })
+  await enviar.click()
+  const dialogo = page.getByRole('dialog', { name: 'Enviar por WhatsApp' })
+  await dialogo.getByRole('button', { name: 'Enviar enlace de reporte odontológico' }).click()
+  const destino = await page.evaluate(() => (window as VentanaWhatsApp).__whatsapp ?? '')
+  expect(destino).toMatch(/^https:\/\/api\.whatsapp\.com\/send\?phone=50499990000&text=/)
+  const mensaje = new URL(destino).searchParams.get('text') ?? ''
+  expect(mensaje).toContain('te ha compartido su reporte odontológico:')
+  expect(mensaje).toContain(enlace)
+  return mensaje
 }
 
 async function afirmarGuardadoDentalRechazado(page: Page, pacienteId: string) {
@@ -143,7 +171,7 @@ test('la consulta dental queda en el expediente, el historial médico y el repor
     await pieza.getByRole('radio', { name: 'Corona', exact: true }).click()
     await pieza.getByLabel('Estado').selectOption('REALIZADO')
     await pieza.getByRole('button', { name: 'Aplicar' }).click()
-    const id = await finalizarConsultaDental(comoOdontologo)
+    const { consultationId: id } = await finalizarConsultaDental(comoOdontologo)
     const impresion = `/consultations/${id}/print`
     const reporte = comoOdontologo.getByRole('link', { name: 'Imprimir reporte para el paciente', exact: true })
     await expect(reporte).toHaveAttribute('href', `${impresion}/plan-trabajo`)
@@ -274,26 +302,27 @@ test('el reporte odontológico no se abre para una consulta médica', async ({ p
 })
 
 test('el odontólogo envía el reporte odontológico por WhatsApp', async ({ comoOdontologo: page, paciente }) => {
-  type VentanaWhatsApp = Window & { __whatsapp?: string }
-  await page.addInitScript(() => {
-    window.open = (url) => {
-      (window as VentanaWhatsApp).__whatsapp = String(url)
-      return null
-    }
-  })
-  await rest(`patients?id=eq.${paciente.id}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ phone: '+504 9999-0000' }),
-  })
+  await prepararEnvioWhatsApp(page, paciente.id)
 
   const expediente = `/dashboard/patients/${paciente.id}`
   await page.goto(`/dashboard/odontologia/consulta/nueva?patientId=${paciente.id}`)
   await page.locator('[name=reason_for_visit]').fill('Control dental')
   await page.locator('[name=diagnosis]').fill(DIAGNOSTICO_DENTAL)
   await page.locator('[name=treatment_plan]').fill('Restauración')
-  const consultaId = await finalizarConsultaDental(page)
+  const { consultationId: consultaId, verificationCode } = await finalizarConsultaDental(page)
   const [{ verification_code }] = await rest(`consultations?select=verification_code&id=eq.${consultaId}`)
   expect(verification_code).toEqual(expect.any(String))
+  expect(verificationCode).toBe(verification_code)
+  const enlace = `${new URL(page.url()).origin}/consultations/${consultaId}/print/plan-trabajo?code=${verification_code}`
+
+  await test.step('Comparte desde el aviso de consulta guardada', async () => {
+    const aviso = page.getByRole('dialog', { name: 'Consulta guardada exitosamente' })
+    await expect(aviso).toBeVisible()
+    await afirmarEnvioWhatsApp(page, aviso.getByRole('button', { name: 'Enviar reporte por WhatsApp', exact: true }), enlace)
+    await expect(page.getByRole('dialog', { name: 'Enviar por WhatsApp' })).toHaveCount(0)
+    await expect(aviso).toBeVisible()
+  })
+
   await page.getByRole('link', { name: 'Ir al expediente', exact: true }).click()
   await expect(page).toHaveURL(expediente)
 
@@ -302,28 +331,15 @@ test('el odontólogo envía el reporte odontológico por WhatsApp', async ({ com
   const abrirOdontograma = () => page.getByRole('button', { name: 'Odontograma', exact: true }).click()
   const abrirDetalle = () => page.locator('.consulta-tarjeta').getByText('Odontología', { exact: true }).click()
 
-  async function afirmarEnvio() {
-    await page.evaluate(() => { delete (window as VentanaWhatsApp).__whatsapp })
-    await expect(enviar).toBeVisible()
-    await enviar.click()
-    const dialogo = page.getByRole('dialog', { name: 'Enviar por WhatsApp' })
-    await dialogo.getByRole('button', { name: 'Enviar enlace de reporte odontológico' }).click()
-    const destino = await page.evaluate(() => (window as VentanaWhatsApp).__whatsapp ?? '')
-    expect(destino).toMatch(/^https:\/\/api\.whatsapp\.com\/send\?phone=50499990000&text=/)
-    const mensaje = new URL(destino).searchParams.get('text')
-    expect(mensaje).toContain('te ha compartido su reporte odontológico:')
-    expect(mensaje).toContain(`/consultations/${consultaId}/print/plan-trabajo?code=${verification_code}`)
-  }
-
   await test.step('Comparte desde el odontograma del expediente', async () => {
     await abrirOdontograma()
-    await afirmarEnvio()
+    await afirmarEnvioWhatsApp(page, enviar, enlace)
   })
 
   await test.step('Comparte desde el detalle de la consulta en el expediente', async () => {
     await page.getByRole('button', { name: 'Consultas (Evolución)' }).click()
     await abrirDetalle()
-    await afirmarEnvio()
+    await afirmarEnvioWhatsApp(page, enviar, enlace)
   })
 
   await test.step('Comparte desde el expediente de la consulta médica', async () => {
@@ -331,7 +347,7 @@ test('el odontólogo envía el reporte odontológico por WhatsApp', async ({ com
     await page.getByRole('button', { name: 'Continuar con la consulta', exact: true }).first().click()
     await page.getByRole('heading', { name: 'Expediente Médico de Paciente', exact: true })
       .locator('..').getByText('Odontología', { exact: true }).click()
-    await afirmarEnvio()
+    await afirmarEnvioWhatsApp(page, enviar, enlace)
   })
 
   await test.step('Oculta el envío cuando la consulta carece de código', async () => {
@@ -447,19 +463,24 @@ test('la consulta dental solicita laboratorio y radiografía panorámica y emite
   await rest(`study_requests?patient_id=eq.${paciente.id}`, { method: 'DELETE' })
 })
 
-test('el administrador puede guardar una consulta dental aunque no sea odontólogo', async ({ comoAdmin, paciente }) => {
+test('el administrador puede guardar una consulta dental y compartirla con su nombre', async ({ comoAdmin, paciente }) => {
+  await prepararEnvioWhatsApp(comoAdmin, paciente.id)
   await comoAdmin.goto(`/dashboard/patients/${paciente.id}`)
-  await expect(comoAdmin.getByRole('link', { name: 'Consulta dental', exact: true }).first()).toBeVisible()
-  const respuesta = await comoAdmin.request.post(RUTA_GUARDADO, {
-    multipart: {
-      _patientId: paciente.id,
-      _medicines: '[]',
-      _denticion: 'PERMANENTE',
-      _odontograma: JSON.stringify({ version: 1, piezas: {}, regiones: {} }),
-      reason_for_visit: 'Control dental',
-      diagnosis: DIAGNOSTICO_DENTAL,
-      treatment_plan: 'Restauración',
-    },
+  await comoAdmin.getByRole('link', { name: 'Consulta dental', exact: true }).first().click()
+  await comoAdmin.locator('[name=reason_for_visit]').fill('Control dental')
+  await comoAdmin.locator('[name=diagnosis]').fill(DIAGNOSTICO_DENTAL)
+  await comoAdmin.locator('[name=treatment_plan]').fill('Restauración')
+  const { consultationId, verificationCode } = await finalizarConsultaDental(comoAdmin)
+  const [consulta] = await rest(`consultations?select=verification_code,user_profiles(first_name,last_name,role)&id=eq.${consultationId}`)
+  expect(consulta).toMatchObject({
+    verification_code: expect.any(String),
+    user_profiles: { first_name: 'Admin', last_name: 'Prueba', role: 'ADMIN' },
   })
-  expect(await respuesta.json()).toMatchObject({ success: true, consultationId: expect.any(String) })
+  expect(verificationCode).toBe(consulta.verification_code)
+  const mensaje = await afirmarEnvioWhatsApp(
+    comoAdmin,
+    comoAdmin.getByRole('button', { name: 'Enviar reporte por WhatsApp', exact: true }),
+    `/consultations/${consultationId}/print/plan-trabajo?code=${consulta.verification_code}`,
+  )
+  expect(mensaje).toMatch(/Dra?\. Admin Prueba te ha compartido su reporte odontológico:/)
 })
