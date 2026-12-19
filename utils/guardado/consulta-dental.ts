@@ -18,6 +18,7 @@ export async function guardarConsultaDental(
   fd: FormData,
 ): Promise<{
   success: true; consultationId: string; warnings?: string[]; studyRequestId: string | null; hasMedicalLeave: boolean
+  verificationCode: string | null
   prescriptionId: string | null
   labOrderId: string | null; hasLabOrder: boolean
 } | { error: string }> {
@@ -50,6 +51,13 @@ export async function guardarConsultaDental(
   if (error) {
     return { error: safeErrorMessage('No se pudo registrar la consulta. Inténtalo de nuevo.', 'guardarConsultaDental', error) }
   }
+
+  const { data: consulta, error: verificationError } = await supabase.from('consultations')
+    .select('verification_code').eq('id', consultationId).maybeSingle()
+  if (verificationError) {
+    console.error('Error al leer el código de verificación de la consulta dental:', verificationError)
+  }
+  const verificationCode = verificationError ? null : consulta?.verification_code ?? null
 
   const warnings: string[] = []
   if (leave.reason) {
@@ -99,7 +107,7 @@ export async function guardarConsultaDental(
   revalidatePath(`/dashboard/patients/${patientId}`)
   revalidatePath('/dashboard')
   return {
-    success: true, consultationId, warnings, studyRequestId: estudios.studyRequestId,
+    success: true, consultationId, verificationCode, warnings, studyRequestId: estudios.studyRequestId,
     hasMedicalLeave: !!leave.reason, prescriptionId, labOrderId, hasLabOrder: !!labOrderId,
   }
 }
